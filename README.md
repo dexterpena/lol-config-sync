@@ -82,7 +82,7 @@ One rune page slot on every account is always left empty so Porofessor can creat
 
 ### Updates
 
-The app checks for a new version once a day. You can also click **Check for updates** at the bottom of the main window. When there is one, you'll see what's new and an **Update now** button. The app downloads it, verifies it, and restarts on the new version. Your setup, settings and backups are kept.
+Opening the app, including from the tray, checks for a new version. When one is available, choose **Update now** to review the release notes and install it. Choose **Never ask again** to switch to manual updates. You can always use **Check for updates** at the bottom of the window. Updating keeps your setup, settings and backups.
 
 ## Where your data lives
 

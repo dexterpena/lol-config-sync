@@ -12,7 +12,7 @@ public sealed class AppSettings
     public bool ShowNotifications { get; set; } = true;
     public string? InstallDirOverride { get; set; }
 
-    /// <summary>Check GitHub for a new version once a day.</summary>
+    /// <summary>Check for updates when the window opens and on background startup.</summary>
     public bool CheckForUpdates { get; set; } = true;
     public DateTimeOffset? LastUpdateCheck { get; set; }
 

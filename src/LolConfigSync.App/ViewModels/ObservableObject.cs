@@ -25,8 +25,8 @@ public sealed class RelayCommand(Func<Task> execute, Func<bool>? canExecute = nu
 {
     private bool _running;
 
-    public RelayCommand(Action execute, Func<bool>? canExecute = null)
-        : this(() => { execute(); return Task.CompletedTask; }, canExecute)
+    public RelayCommand(Action execute, Func<bool>? canExecute = null, Action<Exception>? onError = null)
+        : this(() => { execute(); return Task.CompletedTask; }, canExecute, onError)
     {
     }
 

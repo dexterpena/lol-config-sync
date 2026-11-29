@@ -95,6 +95,7 @@ public sealed class MainViewModel : ObservableObject
             "officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties " +
             "are trademarks or registered trademarks of Riot Games, Inc."));
         UpdateNowCommand = new RelayCommand(UpdateNowAsync, () => AvailableUpdate is not null && !IsUpdating, onError);
+        NeverAskAgainCommand = new RelayCommand(DisableAutomaticUpdates, () => HasUpdate && !IsUpdating, onError);
 
         _host.Engine.StatusChanged += _ => _dispatcher.BeginInvoke(Refresh);
         _clock = new DispatcherTimer(TimeSpan.FromSeconds(30), DispatcherPriority.Background, (_, _) => Refresh(), dispatcher);
@@ -119,12 +120,14 @@ public sealed class MainViewModel : ObservableObject
     private readonly IAppShell _shell;
     private static readonly HttpClient UpdateHttp = new() { Timeout = TimeSpan.FromMinutes(5) };
     private ReleaseInfo? _availableUpdate;
+    private Task<ReleaseInfo?>? _releaseLookup;
     private bool _isUpdating;
     private string _updateProgress = "";
 
     public ICommand CheckForUpdatesCommand { get; }
     public ICommand AboutCommand { get; }
     public ICommand UpdateNowCommand { get; }
+    public ICommand NeverAskAgainCommand { get; }
 
     public static Version CurrentVersion { get; } =
         System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0);
@@ -158,33 +161,52 @@ public sealed class MainViewModel : ObservableObject
         private set => Set(ref _updateProgress, value);
     }
 
-    /// <summary>Automatic check: at most once a day, quietly; shows the banner (and a toast) when there's something new.</summary>
-    public async Task CheckOnStartupAsync()
+    public async Task CheckAutomaticallyAsync(bool inTray = false)
     {
-        var settings = _store.LoadSettings();
-        if (!settings.CheckForUpdates || !UpdateChecker.IsCheckDue(settings.LastUpdateCheck, DateTimeOffset.UtcNow)) return;
         try
         {
-            await CheckForUpdatesAsync(userAsked: false);
+            var settings = _store.LoadSettings();
+            if (IsUpdating || !settings.CheckForUpdates) return;
+            if (inTray && !UpdateChecker.IsCheckDue(settings.LastUpdateCheck, DateTimeOffset.UtcNow)) return;
+            await CheckForUpdatesAsync(userAsked: false, inTray);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException
+            or IOException or UnauthorizedAccessException)
         {
             FileLog.Error("Automatic update check failed", e);
         }
     }
 
-    private async Task CheckForUpdatesAsync(bool userAsked)
+    private void DisableAutomaticUpdates()
     {
-        var release = await new UpdateChecker(UpdateHttp, UpdateSource.Owner, UpdateSource.Repo).GetLatestAsync(CancellationToken.None);
         var settings = _store.LoadSettings();
+        settings.CheckForUpdates = false;
+        _store.SaveSettings(settings);
+        _settings = settings;
+        AvailableUpdate = null;
+    }
+
+    private async Task CheckForUpdatesAsync(bool userAsked, bool inTray = false)
+    {
+        var lookup = _releaseLookup ??= new UpdateChecker(UpdateHttp, UpdateSource.Owner, UpdateSource.Repo).GetLatestAsync(CancellationToken.None);
+        ReleaseInfo? release;
+        try { release = await lookup; }
+        finally { if (ReferenceEquals(_releaseLookup, lookup)) _releaseLookup = null; }
+
+        var settings = _store.LoadSettings();
+        if (!userAsked && !settings.CheckForUpdates) return;
         settings.LastUpdateCheck = DateTimeOffset.UtcNow;
         _store.SaveSettings(settings);
 
-        if (release is not null && UpdateChecker.IsNewer(CurrentVersion, release.Version))
+        AvailableUpdate = release is not null && UpdateChecker.IsNewer(CurrentVersion, release.Version) ? release : null;
+        if (AvailableUpdate is not null)
         {
-            AvailableUpdate = release;
-            if (userAsked) await UpdateNowAsync();
-            else _shell.Notify($"{UpdateHeadline}. Open LoL Config Sync to update.");
+            if (userAsked)
+            {
+                try { await UpdateNowAsync(); }
+                finally { if (!settings.CheckForUpdates) AvailableUpdate = null; }
+            }
+            else if (inTray) _shell.Notify($"{UpdateHeadline}. Open LoL Config Sync to update.");
         }
         else if (userAsked)
         {

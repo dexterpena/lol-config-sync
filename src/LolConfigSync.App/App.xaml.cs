@@ -68,11 +68,16 @@ public partial class App : Application, IAppShell
 
         _vm = new MainViewModel(_host, _store, Dispatcher, this);
         _window = new MainWindow(_vm);
+        _window.StateChanged += (_, _) =>
+        {
+            if (_window.IsVisible && _window.WindowState == WindowState.Normal) CheckForUpdateOnOpen();
+        };
         CreateTray();
 
-        if (!e.Args.Contains("--tray")) ShowMainWindow();
+        var startInTray = e.Args.Contains("--tray");
+        if (!startInTray) ShowMainWindow();
         await _host.StartAsync();
-        if (!AppDataStore.IsSandboxed) await _vm.CheckOnStartupAsync();
+        if (startInTray && !AppDataStore.IsSandboxed) await _vm.CheckAutomaticallyAsync(inTray: true);
     }
 
     private string? ResolveInstallDir()
@@ -153,7 +158,13 @@ public partial class App : Application, IAppShell
         _vm?.Refresh();
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        else CheckForUpdateOnOpen();
         _window.Activate();
+    }
+
+    private void CheckForUpdateOnOpen()
+    {
+        if (!AppDataStore.IsSandboxed && _vm is not null) _ = _vm.CheckAutomaticallyAsync();
     }
 
     private async void Quit()

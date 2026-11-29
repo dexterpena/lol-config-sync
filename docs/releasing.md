@@ -1,6 +1,6 @@
 # Releasing
 
-Releases are built by GitHub Actions. Everyone running the app is offered the update automatically. The app checks at most once a day, and users can also click **Check for updates**.
+GitHub Actions builds each release. The app checks when users open its window. Users who choose **Never ask again** can still select **Check for updates** manually.
 
 ## Cut a release
 

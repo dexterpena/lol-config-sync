@@ -34,6 +34,9 @@
                 Padding="14,10" Margin="0,0,0,14" Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVisibility}}"
                 AutomationProperties.Name="Update available">
             <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource HexLinkButton}" Content="Never ask again"
+                        Command="{Binding NeverAskAgainCommand}" VerticalAlignment="Center" Margin="12,0,0,0"
+                        ToolTip="Switch to manual updates. Use Check for updates at the bottom of this window." />
                 <Button DockPanel.Dock="Right" Style="{StaticResource HexPrimaryButton}" Content="Update now" Command="{Binding UpdateNowCommand}"
                         VerticalAlignment="Center" />
                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
