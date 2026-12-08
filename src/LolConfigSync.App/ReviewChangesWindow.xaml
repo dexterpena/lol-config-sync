@@ -80,7 +80,7 @@
                                Foreground="{StaticResource TextMutedBrush}" TextDecorations="Strikethrough" TextWrapping="NoWrap"
                                TextTrimming="CharacterEllipsis" ToolTip="{Binding OldText}" VerticalAlignment="Center" />
                     <TextBlock x:Name="Arrow" Grid.Column="2" Text="→" Style="{StaticResource BodyText}"
-                               Foreground="{StaticResource GoldDarkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                               Foreground="{StaticResource GoldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     <TextBlock x:Name="New" Grid.Column="3" Text="{Binding NewText}" Style="{StaticResource BodyText}"
                                Foreground="{StaticResource GoldBrush}" FontWeight="SemiBold" TextWrapping="NoWrap"
                                TextTrimming="CharacterEllipsis" ToolTip="{Binding NewText}" VerticalAlignment="Center" />
@@ -96,9 +96,11 @@
                     <Setter TargetName="New" Property="Visibility" Value="Collapsed" />
                     <Setter TargetName="Summary" Property="Visibility" Value="Visible" />
                 </DataTrigger>
-                <!-- Unticked rows fade so it's clear at a glance what stays as it is -->
+                <!-- Unticked rows: the new value loses its gold so it's clear what stays as it is, at full contrast -->
                 <DataTrigger Binding="{Binding IsChecked}" Value="False">
-                    <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+                    <Setter TargetName="New" Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                    <Setter TargetName="New" Property="FontWeight" Value="Normal" />
+                    <Setter TargetName="Summary" Property="Foreground" Value="{StaticResource TextMutedBrush}" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>

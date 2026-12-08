@@ -479,8 +479,17 @@ public sealed class MainViewModel : ObservableObject
     private async Task UndoMainUpdateAsync()
     {
         if (_undoFromPuuid is not { } puuid) return;
+        _undoTimer.Stop(); // don't let the banner vanish while the undo runs
+        try
+        {
+            await _host.Engine.UndoMainUpdateAsync(puuid, CancellationToken.None);
+        }
+        catch
+        {
+            _undoTimer.Start(); // keep the banner, so the user can try again
+            throw;
+        }
         HideUndo();
-        await _host.Engine.UndoMainUpdateAsync(puuid, CancellationToken.None);
     }
 
     private async Task ConfirmRestoreOriginalAsync(AccountRowViewModel row)
