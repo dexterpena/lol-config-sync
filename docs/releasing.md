@@ -36,7 +36,8 @@ The unit tests cover the sync logic with a fake client. These steps check it end
 
 - [ ] Fresh install, log into account A, answer **Use as main**: `main-setup.json` exists in the data folder, and `PersistedSettings.json` is no longer read-only.
 - [ ] Log into account B: a notification appears, B's hotkeys, HUD and camera match A, and **Backups** lists B (including "Original settings").
-- [ ] On B, change a hotkey in a game: after the game, `main-setup.json` has it, and logging into A gives A the new hotkey.
+- [ ] On B, change a hotkey in a game: after the game, B shows **● Differs from main** and `main-setup.json` is unchanged. **Update main…** lists the hotkey; confirm it, and logging into A gives A the new hotkey.
+- [ ] Restore B's original: B shows **⊘ Not synced**, and logging out and back into B leaves its settings alone until **Sync to main**.
 - [ ] Start a game and press **Sync now**: the status says "Waiting for your game to end" and nothing changes until the game ends.
 - [ ] Turn **Sound** off, change volume on B, log into A: A's volume is unchanged.
 - [ ] Give B its own value in the editor: B gets it, A doesn't.

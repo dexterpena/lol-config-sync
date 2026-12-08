@@ -63,6 +63,9 @@ Only **Not synced** accounts are skipped when you log in. Every other account ge
 Each account has a **⋯** menu with **Sync to main**, **Make main**, **Restore original…** and **Backups…**. Actions that need the account logged in are greyed out until you log into it.
 
 - **Update main…** shows when you're logged into a different account that differs from main. It opens a list of exactly which settings would change in main, each with a checkbox. Untick anything you don't want, then confirm. For about 10 seconds afterwards you can press **Undo**.
+
+  <img src="docs/images/review-changes.png" alt="Review changes dialog" width="520">
+
 - **Revert to main** puts your main setup back on the account, discarding what you changed there.
 - **Make main** switches your main account to the one you're logged into, after asking you to confirm. The old main account becomes **Not synced**.
 - The **What syncs** toggles apply everywhere. A group that's switched off isn't synced, doesn't count toward **Differs from main** and doesn't appear in **Update main…**.
