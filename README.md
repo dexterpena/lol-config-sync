@@ -54,9 +54,11 @@ The **Accounts** list in the main window shows every account you've used, each w
 |-------|---------------|
 | ★ Main account | This account's settings are the main setup. Changes you make on it are saved to main. |
 | ✓ In sync with main | The account has your main setup. |
-| ● Differs from main | You changed something on this account. Main wasn't touched. |
+| ● Differs from main | You changed something on this account. Main wasn't touched. The next time you log into it, your main setup is applied again, so use **Update main…** first to keep those changes. The account's own values stay in its backups. |
 | ⊘ Not synced | The account keeps its own settings, for example after you restored a backup. It stays that way until you choose **Sync to main**. |
-| ○ Never synced | The app has seen this account but hasn't applied your main setup to it yet. |
+| ○ Never synced | The app has seen this account but hasn't applied your main setup to it yet. Your main setup is applied the first time you log into it. |
+
+Only **Not synced** accounts are skipped when you log in. Every other account gets your main setup.
 
 Each account has a **⋯** menu with **Sync to main**, **Make main**, **Restore original…** and **Backups…**. Actions that need the account logged in are greyed out until you log into it.
 
@@ -96,7 +98,7 @@ Use the toggles in the main window to choose:
 
 Before the app changes anything on an account, it saves that account's current settings in `data\backups\<Riot ID>\`. If the backup can't be saved, nothing is changed. Each account keeps its **original settings** (from before its first sync) forever, plus its 10 most recent backups. Restore one from **Backups** while logged into that account. Pick **Backups…** from an account's **⋯** menu to see only that account's backups.
 
-Restoring replaces that account's settings only. Your main setup stays the same, and the account shows **Not synced** and keeps the restored settings until you press **Sync to main**.
+Restoring replaces that account's settings only. Your main setup stays the same, and the account shows **Not synced** and keeps the restored settings until you press **Sync to main**. You can't restore the main account, because its changes are saved to main. Make another account main first.
 
 <img src="docs/images/backups.png" alt="Backups window" width="420">
 
