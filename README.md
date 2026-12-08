@@ -12,17 +12,19 @@
 
 Riot stores your settings online, per account. Log into a different account and you get that account's keybinds, HUD scale and camera, not yours. Making `PersistedSettings.json` read-only, the usual workaround, stops League from saving anything at all.
 
-LoL Config Sync works with the client instead of against it. It keeps one **main setup**, applies it to whichever account you log into, and saves changes you make in-game back into the main setup, so every account stays in step.
+LoL Config Sync works with the client instead of against it. You pick one **main account**. Its settings are your **main setup**, and the app applies that setup to whichever account you log into, so every account matches.
 
 ## Features
 
 - **Automatic sync:** log into any account and your setup is applied once you're out of a game. A notification confirms it.
-- **Changes flow back:** change a hotkey or your HUD on any account and the app saves it, so the next account gets it too.
+- **A main account you control:** the main account stays main until you change it. Changes you make on your main account are saved to the main setup, so your other accounts get them too.
+- **Other accounts don't change main:** if you change a setting on another account, main stays as it is. The account shows **Differs from main**, and you decide whether to use **Update main…**, which lists exactly what would change before anything is saved. You get a short **Undo** afterwards.
+- **See every account at a glance:** the Accounts list shows each account you've used and whether it's the main account, in sync, differs, not synced or not synced yet.
 - **Everything that matters:** hotkeys, interface, game and camera settings, sound, rune pages, item sets, client preferences (champ select, party, notifications) and graphics.
 - **You choose what syncs:** a toggle per group, plus "don't sync" on any single setting.
 - **Per-account values:** give one account its own value for any setting (say, different keybinds on a smurf). It's applied on top of the main setup.
 - **Porofessor-friendly:** one rune page slot always stays free for Porofessor, and its pages never spread to your other accounts.
-- **Backups first:** before changing an account, the app backs it up under its Riot ID. Each account's original settings are kept forever, and you can restore with one click.
+- **Backups first:** before changing an account, the app backs it up under its Riot ID. Each account's original settings are kept forever, and you can restore with one click. Restoring never touches main.
 - **Shows who's logged in:** Riot ID, level and profile icon.
 - **Updates itself** from GitHub releases.
 - **Installer or portable:** the data lives next to the app.
@@ -41,8 +43,27 @@ Windows may show a SmartScreen warning the first time because the app isn't code
 ## How to use it
 
 1. Start LoL Config Sync, then open the League client and log into the account whose settings you like best.
-2. When asked, choose **Use as main**. That account's settings become your main setup.
+2. When asked, choose **Use as main**. That account becomes your main account, and its settings become your main setup.
 3. That's it. Log into your other accounts and they get the same setup. The app lives in the tray. Closing the window keeps it running, and you quit from the tray icon.
+
+### Main account and sync states
+
+The **Accounts** list in the main window shows every account you've used, each with a label:
+
+| Label | What it means |
+|-------|---------------|
+| ★ Main account | This account's settings are the main setup. Changes you make on it are saved to main. |
+| ✓ In sync with main | The account has your main setup. |
+| ● Differs from main | You changed something on this account. Main wasn't touched. |
+| ⊘ Not synced | The account keeps its own settings, for example after you restored a backup. It stays that way until you choose **Sync to main**. |
+| ○ Never synced | The app has seen this account but hasn't applied your main setup to it yet. |
+
+Each account has a **⋯** menu with **Sync to main**, **Make main**, **Restore original…** and **Backups…**. Actions that need the account logged in are greyed out until you log into it.
+
+- **Update main…** shows when you're logged into a different account that differs from main. It opens a list of exactly which settings would change in main, each with a checkbox. Untick anything you don't want, then confirm. For about 10 seconds afterwards you can press **Undo**.
+- **Revert to main** puts your main setup back on the account, discarding what you changed there.
+- **Make main** switches your main account to the one you're logged into, after asking you to confirm. The old main account becomes **Not synced**.
+- The **What syncs** toggles apply everywhere. A group that's switched off isn't synced, doesn't count toward **Differs from main** and doesn't appear in **Update main…**.
 
 ### What syncs
 
@@ -64,7 +85,8 @@ Use the toggles in the main window to choose:
 **Edit setup** shows every setting with friendly names, grouped like the in-game Settings menu.
 
 - Change any value, or untick **Sync** to let a setting stay different on each account.
-- Switch **Editing** to a specific account to give it **its own values**. They're applied on top of the main setup whenever you log into that account. Changing them in-game on that account updates that account's value, not the main setup.
+- Switch **Editing** to a specific account to give it **its own values**. They're applied on top of the main setup whenever you log into that account. Changing one of those settings in-game on that account updates that account's value, not the main setup.
+- Edit the main setup directly here whenever you like. In-game changes on a secondary account don't flow into it. Use **Update main…** for that.
 
 | Main setup | One account's own values |
 |---|---|
@@ -72,7 +94,9 @@ Use the toggles in the main window to choose:
 
 ### Backups
 
-Before the app changes anything on an account, it saves that account's current settings in `data\backups\<Riot ID>\`. If the backup can't be saved, nothing is changed. Each account keeps its **original settings** (from before its first sync) forever, plus its 10 most recent backups. Restore one from **Backups** while logged into that account.
+Before the app changes anything on an account, it saves that account's current settings in `data\backups\<Riot ID>\`. If the backup can't be saved, nothing is changed. Each account keeps its **original settings** (from before its first sync) forever, plus its 10 most recent backups. Restore one from **Backups** while logged into that account. Pick **Backups…** from an account's **⋯** menu to see only that account's backups.
+
+Restoring replaces that account's settings only. Your main setup stays the same, and the account shows **Not synced** and keeps the restored settings until you press **Sync to main**.
 
 <img src="docs/images/backups.png" alt="Backups window" width="420">
 
@@ -91,7 +115,8 @@ In a `data` folder next to `LolConfigSync.exe`, so moving or copying the app fol
 | File | What it is |
 |------|------------|
 | `main-setup.json` | Your main setup (previous version in `main-setup.prev.json`) |
-| `settings.json` | Toggles, "don't sync" settings, Porofessor options, update preference |
+| `settings.json` | Toggles, "don't sync" settings, which account is main, Porofessor options, update preference |
+| `accounts.json` | Every account the app has seen, and whether it's in sync, differs or not synced |
 | `account-settings.json` | Per-account values |
 | `backups\<Riot ID>\` | Backups (`original.json` is never deleted) |
 | `log.txt` | Log, useful when reporting a bug |

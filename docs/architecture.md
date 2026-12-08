@@ -8,8 +8,8 @@ src/
     Lcu/                   lockfile parsing, HTTPS client and WebSocket events for the League client API
     League/                typed endpoints (ILeagueGateway) on top of the raw client
     Sync/                  SyncEngine plus filtering, diffing, section map and rune page planning
-    Model/                 SetupSnapshot, AppSettings, AccountOverrides, SettingKey
-    Storage/               AppDataStore: main setup, settings, backups, per-account values
+    Model/                 SetupSnapshot, AppSettings, AccountOverrides, AccountRegistry, SettingKey
+    Storage/               AppDataStore: main setup, settings, account registry, backups, per-account values
     Files/                 game.cfg reader and writer (local graphics keys)
     Editing/               editor rows and friendly labels
     Presentation/          status wording for the main window
@@ -58,15 +58,29 @@ Graphics settings (resolution, window mode, quality) are **not** stored per acco
 4. Read the settings back. Sections League didn't keep are not marked as pushed.
 5. Rune pages: leave `ReservedRunePageSlots` free (for Porofessor), skip the rewrite when the pages already match, and never touch pages named with a tool prefix.
 
-**Capture (the user changes something):**
+**Capture and drift (the user changes something):**
 
-- Capture is only allowed for the account just pushed to, only after a 5 second settle window, and only for sections that push actually wrote and League kept. This is what stops an account's stale settings from leaking into the main setup.
-- Changes are debounced for 3 seconds, then merged into the main setup. Changes to settings the account has its own value for update that value instead.
+The same event hook, settle window and debounce apply to every account, but what happens next depends on whether the account is the main account (`AppSettings.MainAccountPuuid`).
+
+- **Main account: capture.** Changes are merged into the main setup. Changes to settings the account has its own value for update that value instead.
+- **Secondary account: drift check only.** Nothing is written to main. The engine reads the account, compares it with what main would push (main plus that account's own values, filtered by the section toggles and exclusions), and marks the account `Changed` when they differ or `Synced` when they match again. Changes to settings the account has its own value for still update that value.
+- Either way, changes are only considered for the account just pushed to, after a 5 second settle window, and only for sections that push actually wrote and League kept. This is what stops an account's stale settings from leaking into the main setup or showing up as drift. Changes are debounced for 3 seconds.
 - Graphics are captured when a game ends, because that's when the game writes `game.cfg`.
+- An account in `OwnSettings` (restored, or the previous main after Make main) is neither pushed to on login nor drift-checked until the user presses Sync to main.
 
-**First run:** the "use this account as main?" question is asked only when the user is out of a game. The engine lock isn't held while the question is open, and the question is cancelled if the account changes or the client closes.
+**Account registry:** `accounts.json` (`AccountRegistry`) holds one entry per account id: Riot ID, profile icon, last seen, last synced and a state of `NeverSynced`, `Synced`, `Changed` or `OwnSettings`. Every login upserts its entry. `AppDataStore.KnownAccounts()` also lists accounts that only exist as backup folders. `EnsureMainAccount` migrates older data by making the account `main-setup.json` was captured from the main account.
 
-The rules above are pinned by `SyncEnginePushTests`, `SyncEngineCaptureTests`, `SyncEngineSafetyTests` and `AccountOverridesTests`.
+**Update main, Make main and Undo:**
+
+- **Update main:** `PreviewMainUpdateAsync` reads the logged-in secondary account and builds a diff against main (`MainDiff`), limited to enabled sections, skipping excluded keys and the account's own values. Rune pages, item sets and client settings are summarized per group. The review window returns the ticked items and `ApplyMainUpdateAsync` writes only those into main (the old main is kept as `main-setup.prev.json`). If the preview is stale because main changed meanwhile, it fails and the user reviews again. The account becomes `Synced`, or stays `Changed` if unpicked differences remain.
+- **Undo:** `UndoMainUpdateAsync` restores `main-setup.prev.json` as main and marks the account the update came from `Changed`, since it still holds the values that were taken back out of main. The app offers it for about 10 seconds after an update.
+- **Make main:** `MakeMainAsync` captures the logged-in account into main, makes it the main account and marks it `Synced`. The previous main account becomes `OwnSettings`.
+- **Sync to main** is the existing push, and sets the account to `Synced`. **Restore** pushes a backup to its own account and sets `OwnSettings`.
+- Whenever main changes, the logged-in account is pushed the new main if it's a `Synced` secondary account other than the one the change came from. Other `Synced` accounts get it on their next login.
+
+**First run:** the "use this account as main?" question is asked only when the user is out of a game. The engine lock isn't held while the question is open, and the question is cancelled if the account changes or the client closes. Until a main account exists, no account is pushed.
+
+The rules above are pinned by `SyncEnginePushTests`, `SyncEngineCaptureTests`, `SyncEngineAccountStateTests`, `SyncEngineMainActionsTests`, `SyncEngineSafetyTests` and `AccountOverridesTests`.
 
 ## Data
 
@@ -75,7 +89,8 @@ Data lives in a `data` folder next to `LolConfigSync.exe` when that folder is wr
 | File | Contents |
 |------|----------|
 | `main-setup.json` / `main-setup.prev.json` | The main setup and the version before the last save |
-| `settings.json` | Section toggles, per-setting exclusions, rune slot reservation, tool page prefixes, update preferences |
+| `settings.json` | Section toggles, per-setting exclusions, main account id, rune slot reservation, tool page prefixes, update preferences |
+| `accounts.json` | The account registry: each account's Riot ID, last seen and sync state |
 | `account-settings.json` | Each account's own values |
 | `backups\<Riot ID>\original.json` | The account's settings from before its first sync (never pruned) |
 | `backups\<Riot ID>\<timestamp>.json` | The 10 most recent backups |

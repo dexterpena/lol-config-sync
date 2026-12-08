@@ -222,17 +222,19 @@ public partial class App : Application, IAppShell
         return accounts.Select(kv => (kv.Key, kv.Value)).ToList();
     }
 
-    public void ShowBackups()
+    public void ShowBackups() => OpenBackups(null);
+
+    /// <summary>Opens Backups showing only one account's backups.</summary>
+    public void ShowBackupsFor(string puuid) => OpenBackups(puuid);
+
+    private void OpenBackups(string? puuid)
     {
         if (_host is null) return;
         var backups = new BackupsWindow(close => new BackupsViewModel(_store, _host.Engine,
             (title, message) => HexDialog.Show(Windows.OfType<BackupsWindow>().FirstOrDefault(), title, message, "Restore", "Cancel"),
-            ShowError, close));
+            ShowError, close, puuid));
         ShowChild(backups);
     }
-
-    // Task 7 narrows the window to this account's backups.
-    public void ShowBackupsFor(string puuid) => ShowBackups();
 
     public IReadOnlyCollection<LolConfigSync.Core.Sync.DiffItem>? ShowReviewChanges(LolConfigSync.Core.Sync.MainUpdatePreview preview)
     {
