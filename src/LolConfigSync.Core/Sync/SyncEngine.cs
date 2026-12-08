@@ -10,7 +10,8 @@ using LolConfigSync.Core.Storage;
 namespace LolConfigSync.Core.Sync;
 
 /// <summary>What "Update main from this account" would take: the account as read now and how it differs from main.</summary>
-public sealed record MainUpdatePreview(Account Account, SetupSnapshot Current, IReadOnlyList<DiffItem> Items);
+/// <param name="MainCapturedAt">Main's CapturedAt when previewed; Apply refuses if main has changed since.</param>
+public sealed record MainUpdatePreview(Account Account, SetupSnapshot Current, IReadOnlyList<DiffItem> Items, DateTimeOffset MainCapturedAt);
 
 /// <summary>
 /// Pushes the main setup to whichever account logs in and captures the user's changes back.
@@ -192,13 +193,17 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         if (!await AdoptAsync(_gateway, account, token, notify: false).ConfigureAwait(false)) return;
         if (!string.IsNullOrEmpty(previousPuuid) && previousPuuid != account.Puuid)
         {
+            // A previous main never seen here is only added when its Riot ID is known, so no nameless entry is written.
             var registry = store.LoadAccounts();
-            if (!registry.Accounts.ContainsKey(previousPuuid))
-                registry.Accounts[previousPuuid] = new KnownAccount { RiotId = previousRiotId ?? "" };
-            registry.SetState(previousPuuid, AccountSyncState.OwnSettings);
-            SaveAccounts(registry);
+            if (!registry.Accounts.ContainsKey(previousPuuid) && !string.IsNullOrEmpty(previousRiotId))
+                registry.Accounts[previousPuuid] = new KnownAccount { RiotId = previousRiotId };
+            if (registry.Accounts.ContainsKey(previousPuuid))
+            {
+                registry.SetState(previousPuuid, AccountSyncState.OwnSettings);
+                SaveAccounts(registry);
+            }
         }
-        await OnMainChangedAsync(account.RiotId, token).ConfigureAwait(false);
+        await OnMainChangedAsync(account.RiotId, account.Puuid, token).ConfigureAwait(false);
     }, ct);
 
     /// <summary>
@@ -219,7 +224,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             var (current, _) = await ReadComparableAsync(_gateway, account, main, _pendingValues, token).ConfigureAwait(false);
             if (current is null) throw new InvalidOperationException("Couldn't read this account's settings. Try again in a moment.");
             var items = MainDiff.Build(main, current, store.LoadSettings(), store.LoadOverrides(), account.Puuid);
-            result = new MainUpdatePreview(account, current, items);
+            result = new MainUpdatePreview(account, current, items, main.CapturedAt);
         }, ct).ConfigureAwait(false);
         return result ?? throw new InvalidOperationException("The logged-in account changed");
     }
@@ -231,16 +236,23 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             if (_account?.Puuid != preview.Account.Puuid) throw new InvalidOperationException("The logged-in account changed");
             if (picked.Count == 0) return;
             var main = store.LoadMainSetup() ?? throw new InvalidOperationException("There is no main setup yet.");
+            if (main.CapturedAt != preview.MainCapturedAt)
+                throw new InvalidOperationException("Main changed since you reviewed it. Review again.");
             var account = _account;
+            var settings = store.LoadSettings();
 
-            var updated = MainDiff.Apply(main, preview.Current, picked, store.LoadSettings());
+            var updated = MainDiff.Apply(main, preview.Current, picked, settings);
             updated.CapturedAt = time.GetUtcNow();
             updated.CapturedFromPuuid = account.Puuid;
             updated.CapturedFromRiotId = account.RiotId;
             token.ThrowIfCancellationRequested();
             store.SaveMainSetup(updated);
-            SetAccountState(account, AccountSyncState.Synced, time.GetUtcNow());
-            await OnMainChangedAsync(account.RiotId, token).ConfigureAwait(false);
+            // Differences left unpicked keep the account Changed.
+            var state = MainDiff.HasDrift(updated, preview.Current, settings, store.LoadOverrides(), account.Puuid)
+                ? AccountSyncState.Changed
+                : AccountSyncState.Synced;
+            SetAccountState(account, state, time.GetUtcNow());
+            await OnMainChangedAsync(account.RiotId, account.Puuid, token).ConfigureAwait(false);
         }, ct);
 
     /// <summary>
@@ -260,7 +272,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             SaveAccounts(registry);
             if (undoneFromPuuid == _account?.Puuid) _accountState = AccountSyncState.Changed;
         }
-        await OnMainChangedAsync(previous.CapturedFromRiotId, token).ConfigureAwait(false);
+        await OnMainChangedAsync(previous.CapturedFromRiotId, undoneFromPuuid, token).ConfigureAwait(false);
     }, ct, accountBound: false);
 
     /// <summary>
@@ -471,16 +483,17 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
     /// <summary>
     /// Tells the user main changed and pushes the new main to the logged-in account when it follows main
-    /// (Synced, not main, and not the account the change came from).
+    /// (Synced, not main, and not <paramref name="sourcePuuid"/>, the account the change came from).
+    /// <paramref name="fromRiotId"/> is only used in the message.
     /// </summary>
-    private async Task OnMainChangedAsync(string fromRiotId, CancellationToken ct)
+    private async Task OnMainChangedAsync(string fromRiotId, string? sourcePuuid, CancellationToken ct)
     {
         var message = $"Main setup updated from {fromRiotId}";
         _detail = message;
         SetStatus(_status.State, _account);
         Notify?.Invoke(message);
 
-        if (_gateway is null || _account is null || _isMain || _account.RiotId == fromRiotId
+        if (_gateway is null || _account is null || _isMain || _account.Puuid == sourcePuuid
             || _accountState != AccountSyncState.Synced) return;
         ClearPending();
         _pushPending = true;
@@ -880,7 +893,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             SetStatus(_status.State, account, lastSync: changed || ownChanged ? time.GetUtcNow() : null,
                 warnings: warnings.Count > 0 ? warnings : null);
         }
-        if (changed) await OnMainChangedAsync(account.RiotId, ct).ConfigureAwait(false);
+        if (changed) await OnMainChangedAsync(account.RiotId, account.Puuid, ct).ConfigureAwait(false);
     }
 
     /// <summary>

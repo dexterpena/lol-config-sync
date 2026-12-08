@@ -59,7 +59,74 @@ public sealed class SyncEngineMainActionsTests : IDisposable
     }
 
     [Fact]
-    public async Task Apply_writes_only_picked_items_and_marks_Synced()
+    public async Task Apply_of_every_item_marks_Synced()
+    {
+        await ChangedAltAsync();
+        var preview = await _h.Engine.PreviewMainUpdateAsync(default);
+
+        await _h.Engine.ApplyMainUpdateAsync(preview, preview.Items, default);
+
+        Assert.Equal(AccountSyncState.Synced, RegistryState(Alt.Puuid));
+    }
+
+    [Fact]
+    public async Task Apply_refuses_stale_preview()
+    {
+        await ChangedAltAsync();
+        var preview = await _h.Engine.PreviewMainUpdateAsync(default);
+        _h.Time.Advance(TimeSpan.FromMinutes(1));
+        var edited = _h.Store.LoadMainSetup()!;
+        await _h.Engine.SaveEditedSetupAsync(edited, _h.Store.LoadSettings(), default);
+        var before = await File.ReadAllBytesAsync(MainSetupPath);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _h.Engine.ApplyMainUpdateAsync(preview, preview.Items, default));
+
+        Assert.Equal("Main changed since you reviewed it. Review again.", ex.Message);
+        Assert.Equal(before, await File.ReadAllBytesAsync(MainSetupPath));
+    }
+
+    [Fact]
+    public async Task Undo_pushes_to_Synced_account_the_restored_setup_was_captured_from()
+    {
+        _h.SeedMainSetup(s => { s.CapturedFromPuuid = Alt.Puuid; s.CapturedFromRiotId = Alt.RiotId; });
+        _h.SeedMainSetup(s => s.GameSettings["HUD"]!["GlobalScale"] = 0.6);
+        var gw = await LoggedInAsync(Alt, AltState());
+        Assert.Equal(0.6, Scale(gw));
+
+        await _h.Engine.UndoMainUpdateAsync("puuid-other", default);
+
+        Assert.Equal(0.5, Scale(gw));
+        Assert.Contains($"Main setup updated from {Alt.RiotId}", _h.Notifications);
+    }
+
+    [Fact]
+    public async Task MakeMain_with_unknown_previous_main_writes_no_nameless_entry()
+    {
+        _h.SetSettings(s => { s.MainAccountPuuid = "puuid-ghost"; s.MainAccountRiotId = null; });
+        await ChangedAltAsync();
+
+        await _h.Engine.MakeMainAsync(default);
+
+        Assert.DoesNotContain("puuid-ghost", _h.Store.LoadAccounts().Accounts.Keys);
+        Assert.Equal(Alt.Puuid, _h.Store.LoadSettings().MainAccountPuuid);
+    }
+
+    [Fact]
+    public async Task MakeMain_names_never_seen_previous_main_from_settings()
+    {
+        _h.SetSettings(s => { s.MainAccountPuuid = "puuid-ghost"; s.MainAccountRiotId = "Ghost#NA1"; });
+        await ChangedAltAsync();
+
+        await _h.Engine.MakeMainAsync(default);
+
+        var ghost = _h.Store.LoadAccounts().Accounts["puuid-ghost"];
+        Assert.Equal("Ghost#NA1", ghost.RiotId);
+        Assert.Equal(AccountSyncState.OwnSettings, ghost.State);
+    }
+
+    [Fact]
+    public async Task Apply_writes_only_picked_items_and_leaves_unpicked_as_Changed()
     {
         await ChangedAltAsync();
         var preview = await _h.Engine.PreviewMainUpdateAsync(default);
@@ -72,7 +139,7 @@ public sealed class SyncEngineMainActionsTests : IDisposable
         var main = _h.Store.LoadMainSetup()!;
         Assert.Equal(Alt.Puuid, main.CapturedFromPuuid);
         Assert.Equal(_h.Time.GetUtcNow(), main.CapturedAt);
-        Assert.Equal(AccountSyncState.Synced, RegistryState(Alt.Puuid));
+        Assert.Equal(AccountSyncState.Changed, RegistryState(Alt.Puuid)); // master volume still differs
         Assert.Contains($"Main setup updated from {Alt.RiotId}", _h.Notifications);
         Assert.Equal($"Main setup updated from {Alt.RiotId}", _h.Engine.Status.Detail);
     }
