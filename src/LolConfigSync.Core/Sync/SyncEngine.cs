@@ -9,6 +9,9 @@ using LolConfigSync.Core.Storage;
 
 namespace LolConfigSync.Core.Sync;
 
+/// <summary>What "Update main from this account" would take: the account as read now and how it differs from main.</summary>
+public sealed record MainUpdatePreview(Account Account, SetupSnapshot Current, IReadOnlyList<DiffItem> Items);
+
 /// <summary>
 /// Pushes the main setup to whichever account logs in and captures the user's changes back.
 /// All state changes are serialized behind one lock; call it from any thread.
@@ -37,6 +40,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     private SyncStatus _status = SyncStatus.Initial;
     private AccountSyncState _accountState;
     private bool _isMain;
+    private string? _detail;
 
     // Capture is allowed only for the account we last pushed to, after the settle window,
     // and only for sections that push wrote successfully.
@@ -173,13 +177,91 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         await TryPushAsync(token).ConfigureAwait(false);
     }, ct);
 
-    /// <summary>"Use this account as main": replace the main setup with the current account's settings.</summary>
-    public Task AdoptCurrentAccountAsMainAsync(CancellationToken ct) => LockedAsync(async token =>
+    /// <summary>
+    /// "Make main": replaces the main setup with the current account's settings and makes it the main account.
+    /// The previous main account keeps its own settings until "Sync to main".
+    /// </summary>
+    public Task MakeMainAsync(CancellationToken ct) => LockedAsync(async token =>
     {
         if (_gateway is null || _account is null) throw new InvalidOperationException("Log into an account first.");
+        var account = _account;
+        var settings = store.LoadSettings();
+        var previousPuuid = settings.MainAccountPuuid;
+        var previousRiotId = settings.MainAccountRiotId;
         ClearPending();
-        await AdoptAsync(_gateway, _account, token).ConfigureAwait(false);
+        if (!await AdoptAsync(_gateway, account, token, notify: false).ConfigureAwait(false)) return;
+        if (!string.IsNullOrEmpty(previousPuuid) && previousPuuid != account.Puuid)
+        {
+            var registry = store.LoadAccounts();
+            if (!registry.Accounts.ContainsKey(previousPuuid))
+                registry.Accounts[previousPuuid] = new KnownAccount { RiotId = previousRiotId ?? "" };
+            registry.SetState(previousPuuid, AccountSyncState.OwnSettings);
+            SaveAccounts(registry);
+        }
+        await OnMainChangedAsync(account.RiotId, token).ConfigureAwait(false);
     }, ct);
+
+    /// <summary>
+    /// Compares the logged-in account (not main, out of a game) with main, for "Update main from this account".
+    /// </summary>
+    public async Task<MainUpdatePreview> PreviewMainUpdateAsync(CancellationToken ct)
+    {
+        MainUpdatePreview? result = null;
+        await LockedAsync(async token =>
+        {
+            if (_gateway is null || _account is null) throw new InvalidOperationException("Log into an account first.");
+            if (IsMainAccount(_account)) throw new InvalidOperationException("This is already the main account.");
+            _phase = await _gateway.GetGameflowPhaseAsync(token).ConfigureAwait(false);
+            if (!IdlePhases.Contains(_phase)) throw new InvalidOperationException("Finish your game first.");
+            var main = store.LoadMainSetup() ?? throw new InvalidOperationException("There is no main setup yet.");
+
+            var account = _account;
+            var (current, _) = await ReadComparableAsync(_gateway, account, main, _pendingValues, token).ConfigureAwait(false);
+            if (current is null) throw new InvalidOperationException("Couldn't read this account's settings. Try again in a moment.");
+            var items = MainDiff.Build(main, current, store.LoadSettings(), store.LoadOverrides(), account.Puuid);
+            result = new MainUpdatePreview(account, current, items);
+        }, ct).ConfigureAwait(false);
+        return result ?? throw new InvalidOperationException("The logged-in account changed");
+    }
+
+    /// <summary>Copies the picked differences from the previewed account into main and marks that account Synced.</summary>
+    public Task ApplyMainUpdateAsync(MainUpdatePreview preview, IReadOnlyCollection<DiffItem> picked, CancellationToken ct) =>
+        LockedAsync(async token =>
+        {
+            if (_account?.Puuid != preview.Account.Puuid) throw new InvalidOperationException("The logged-in account changed");
+            if (picked.Count == 0) return;
+            var main = store.LoadMainSetup() ?? throw new InvalidOperationException("There is no main setup yet.");
+            var account = _account;
+
+            var updated = MainDiff.Apply(main, preview.Current, picked, store.LoadSettings());
+            updated.CapturedAt = time.GetUtcNow();
+            updated.CapturedFromPuuid = account.Puuid;
+            updated.CapturedFromRiotId = account.RiotId;
+            token.ThrowIfCancellationRequested();
+            store.SaveMainSetup(updated);
+            SetAccountState(account, AccountSyncState.Synced, time.GetUtcNow());
+            await OnMainChangedAsync(account.RiotId, token).ConfigureAwait(false);
+        }, ct);
+
+    /// <summary>
+    /// Undoes the last main update: the previous main setup becomes main again, and the account it came from is
+    /// marked Changed (it still holds the values just taken back out of main).
+    /// </summary>
+    public Task UndoMainUpdateAsync(string undoneFromPuuid, CancellationToken ct) => LockedAsync(async token =>
+    {
+        var previous = store.LoadPreviousMainSetup() ?? throw new InvalidOperationException("There is nothing to undo.");
+        previous.CapturedAt = time.GetUtcNow();
+        store.SaveMainSetup(previous);
+
+        var registry = store.LoadAccounts();
+        if (registry.Accounts.ContainsKey(undoneFromPuuid))
+        {
+            registry.SetState(undoneFromPuuid, AccountSyncState.Changed);
+            SaveAccounts(registry);
+            if (undoneFromPuuid == _account?.Puuid) _accountState = AccountSyncState.Changed;
+        }
+        await OnMainChangedAsync(previous.CapturedFromRiotId, token).ConfigureAwait(false);
+    }, ct, accountBound: false);
 
     /// <summary>
     /// Pushes a backup back to its own account, unfiltered, and marks the account as keeping its own settings.
@@ -357,14 +439,15 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         }, CancellationToken.None).ConfigureAwait(false);
     }
 
-    private async Task AdoptAsync(ILeagueGateway gateway, Account account, CancellationToken ct)
+    /// <summary>Captures <paramref name="account"/> into main and makes it the main account; returns whether it did.</summary>
+    private async Task<bool> AdoptAsync(ILeagueGateway gateway, Account account, CancellationToken ct, bool notify = true)
     {
         var (snapshot, failed, warnings) = await CaptureAsync(gateway, account, ct).ConfigureAwait(false);
         var previous = store.LoadMainSetup();
         if (previous is null && failed.Contains(SnapshotPart.Game) && failed.Contains(SnapshotPart.Input))
         {
             SetStatus(SyncState.Synced, account, warnings: [.. warnings, "Couldn't read this account's settings. Try again in a moment."]);
-            return;
+            return false;
         }
         if (previous is not null) snapshot.CopyPartsFrom(previous, failed);
         snapshot.RunePages = RunePagePlanner.WithoutToolPages(snapshot.RunePages, store.LoadSettings().ToolRunePagePrefixes);
@@ -380,7 +463,28 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         MarkPushed(account, AllSections, failed.Contains(SnapshotPart.Client) ? [] : SectionMap.ClientSettingsCategories,
             runeShortfallCapacity: null);
         SetStatus(SyncState.Synced, account, lastSync: time.GetUtcNow(), warnings: warnings);
-        Notify?.Invoke($"Main setup saved from {account.RiotId}");
+        if (notify) Notify?.Invoke($"Main setup saved from {account.RiotId}");
+        return true;
+    }
+
+    // ================= main changes =================
+
+    /// <summary>
+    /// Tells the user main changed and pushes the new main to the logged-in account when it follows main
+    /// (Synced, not main, and not the account the change came from).
+    /// </summary>
+    private async Task OnMainChangedAsync(string fromRiotId, CancellationToken ct)
+    {
+        var message = $"Main setup updated from {fromRiotId}";
+        _detail = message;
+        SetStatus(_status.State, _account);
+        Notify?.Invoke(message);
+
+        if (_gateway is null || _account is null || _isMain || _account.RiotId == fromRiotId
+            || _accountState != AccountSyncState.Synced) return;
+        ClearPending();
+        _pushPending = true;
+        await TryPushAsync(ct).ConfigureAwait(false);
     }
 
     // ================= push =================
@@ -776,6 +880,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             SetStatus(_status.State, account, lastSync: changed || ownChanged ? time.GetUtcNow() : null,
                 warnings: warnings.Count > 0 ? warnings : null);
         }
+        if (changed) await OnMainChangedAsync(account.RiotId, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -789,15 +894,33 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         ClearPending();
         if (gateway is null) return;
 
-        // A full read is intentional: a revert, or a change from an earlier flush, only shows in what the account has now.
-        var (current, unreadable, warnings) = await CaptureAsync(gateway, account, ct).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
+        var (current, warnings) = await ReadComparableAsync(gateway, account, main, pendingValues, ct).ConfigureAwait(false);
         var lastSync = ownChanged ? time.GetUtcNow() : (DateTimeOffset?)null;
-        if (unreadable.Contains(SnapshotPart.Game) && unreadable.Contains(SnapshotPart.Input))
+        if (current is null)
         {
             SetStatus(_status.State, account, lastSync: lastSync, warnings: warnings);
             return;
         }
+
+        var state = MainDiff.HasDrift(main, current, store.LoadSettings(), store.LoadOverrides(), account.Puuid)
+            ? AccountSyncState.Changed
+            : AccountSyncState.Synced;
+        if (state != _accountState) SetAccountState(account, state);
+        SetStatus(_status.State, account, lastSync: lastSync, warnings: warnings.Count > 0 ? warnings : null);
+    }
+
+    /// <summary>
+    /// Reads what the account has now, in a form comparable with <paramref name="main"/>: queued change events applied
+    /// on top, pages the account had no room for and client categories the push doesn't sync taken from main.
+    /// Returns a null snapshot when neither game settings nor hotkeys could be read.
+    /// </summary>
+    private async Task<(SetupSnapshot? Current, List<string> Warnings)> ReadComparableAsync(ILeagueGateway gateway, Account account,
+        SetupSnapshot main, IReadOnlyDictionary<SettingKey, JsonNode?> pendingValues, CancellationToken ct)
+    {
+        // A full read is intentional: a revert, or a change from an earlier flush, only shows in what the account has now.
+        var (current, unreadable, warnings) = await CaptureAsync(gateway, account, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (unreadable.Contains(SnapshotPart.Game) && unreadable.Contains(SnapshotPart.Input)) return (null, warnings);
 
         // Change events can be newer than what the client returns from a read.
         foreach (var (key, value) in pendingValues)
@@ -811,20 +934,15 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             section[key.Name] = value?.DeepClone();
         }
         current.UnreadableParts = unreadable;
-        var settings = store.LoadSettings();
         if (!unreadable.Contains(SnapshotPart.Runes))
         {
             // Pages the account had no room for are not differences.
-            current.RunePages = MergeCapturedPages(RunePagePlanner.WithoutToolPages(current.RunePages, settings.ToolRunePagePrefixes), main.RunePages);
+            var prefixes = store.LoadSettings().ToolRunePagePrefixes;
+            current.RunePages = MergeCapturedPages(RunePagePlanner.WithoutToolPages(current.RunePages, prefixes), main.RunePages);
         }
 
         if (!unreadable.Contains(SnapshotPart.Client)) IgnoreUnsyncedClientCategories(current, main);
-
-        var state = MainDiff.HasDrift(main, current, settings, store.LoadOverrides(), account.Puuid)
-            ? AccountSyncState.Changed
-            : AccountSyncState.Synced;
-        if (state != _accountState) SetAccountState(account, state);
-        SetStatus(_status.State, account, lastSync: lastSync, warnings: warnings.Count > 0 ? warnings : null);
+        return (current, warnings);
     }
 
     /// <summary>
@@ -992,7 +1110,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     private void SetStatus(SyncState state, Account? account, DateTimeOffset? lastSync = null, IReadOnlyList<string>? warnings = null)
     {
         _status = new SyncStatus(state, account, lastSync ?? _status.LastSync, warnings ?? _status.Warnings,
-            account is null ? AccountSyncState.NeverSynced : _accountState, account is not null && _isMain);
+            account is null ? AccountSyncState.NeverSynced : _accountState, account is not null && _isMain, _detail);
         StatusChanged?.Invoke(_status);
     }
 

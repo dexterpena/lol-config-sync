@@ -253,7 +253,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
         await _h.Engine.OnConnectedAsync(gw, default);
         gw.State.Game["HUD"]!["GlobalScale"] = 0.77;
 
-        await _h.Engine.AdoptCurrentAccountAsMainAsync(default);
+        await _h.Engine.MakeMainAsync(default);
 
         Assert.Equal(0.77, MainScale());
         Assert.Equal("Alt#EUW", _h.Store.LoadMainSetup()!.CapturedFromRiotId);

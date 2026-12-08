@@ -81,7 +81,7 @@ public sealed class MainViewModel : ObservableObject
             {
                 return;
             }
-            await _host.Engine.AdoptCurrentAccountAsMainAsync(CancellationToken.None);
+            await _host.Engine.MakeMainAsync(CancellationToken.None);
         }, () => HasAccount, onError);
         EditCommand = new RelayCommand(() => { shell.ShowEditor(); ReloadSettings(); }, () => HasMainSetup);
         BackupsCommand = new RelayCommand(shell.ShowBackups);

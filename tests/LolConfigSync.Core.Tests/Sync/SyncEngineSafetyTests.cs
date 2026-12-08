@@ -225,7 +225,7 @@ public sealed class SyncEngineSafetyTests : IDisposable
         gw.State.Game["HUD"]!["GlobalScale"] = 0.9;
         gw.FailingReads.Add("itemsets");
 
-        await _h.Engine.AdoptCurrentAccountAsMainAsync(default);
+        await _h.Engine.MakeMainAsync(default);
 
         var main = _h.Store.LoadMainSetup()!;
         Assert.Equal(0.9, main.GameSettings["HUD"]!["GlobalScale"]!.GetValue<double>());
