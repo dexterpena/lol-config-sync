@@ -513,6 +513,40 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<AccountRowViewModel> Accounts { get; } = [];
     public bool HasKnownAccounts => Accounts.Count > 0;
 
+    /// <summary>The search box appears once the list is long enough to need it.</summary>
+    public const int AccountSearchThreshold = 8;
+    private string _accountSearch = "";
+    private System.ComponentModel.ICollectionView? _accountsView;
+
+    /// <summary>Accounts filtered by the search box. The window binds to this, not to <see cref="Accounts"/>.</summary>
+    public System.ComponentModel.ICollectionView AccountsView
+    {
+        get
+        {
+            if (_accountsView is null)
+            {
+                _accountsView = System.Windows.Data.CollectionViewSource.GetDefaultView(Accounts);
+                _accountsView.Filter = o => o is AccountRowViewModel row && row.Matches(_accountSearch);
+            }
+            return _accountsView;
+        }
+    }
+
+    public string AccountSearch
+    {
+        get => _accountSearch;
+        set
+        {
+            if (!Set(ref _accountSearch, value ?? "")) return;
+            AccountsView.Refresh();
+            Raise(nameof(NoAccountMatches));
+        }
+    }
+
+    public bool ShowAccountSearch => Accounts.Count >= AccountSearchThreshold;
+    public bool NoAccountMatches => HasKnownAccounts && !Accounts.Any(r => r.Matches(_accountSearch));
+    public string AccountsHeading => HasKnownAccounts ? $"Accounts ({Accounts.Count})" : "Accounts";
+
     /// <summary>Main first, then the logged-in account, then most recently seen.</summary>
     private void RebuildAccounts()
     {
@@ -537,6 +571,10 @@ public sealed class MainViewModel : ObservableObject
             _ = LoadRowIconAsync(row);
         }
         Raise(nameof(HasKnownAccounts));
+        Raise(nameof(ShowAccountSearch));
+        Raise(nameof(NoAccountMatches));
+        Raise(nameof(AccountsHeading));
+        if (!ShowAccountSearch && _accountSearch != "") AccountSearch = "";
         CommandManager.InvalidateRequerySuggested();
     }
 

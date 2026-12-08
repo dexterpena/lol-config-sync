@@ -93,6 +93,19 @@ public class AccountRowViewModelTests
         Assert.Equal(["make puuid-1", "restore puuid-1", "backups puuid-1", "sync"], _calls);
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("   ", true)]
+    [InlineData("alt", true)]
+    [InlineData(" EUW ", true)]
+    [InlineData("#euw", true)]
+    [InlineData("smurf", false)]
+    public void Search_matches_any_part_of_the_riot_id_ignoring_case(string? query, bool expected)
+    {
+        Assert.Equal(expected, Row().Matches(query));
+    }
+
     [Fact]
     public void Empty_riot_id_reads_as_unknown_account()
     {

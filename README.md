@@ -48,7 +48,7 @@ Windows may show a SmartScreen warning the first time because the app isn't code
 
 ### Main account and sync states
 
-The **Accounts** list in the main window shows every account you've used, each with a label:
+The **Accounts** list on the left of the main window shows every account you've used: main first, then the one you're logged into, then the rest by most recently used. It scrolls on its own, and with 8 or more accounts a search box filters it by Riot ID. Each account has a label:
 
 | Label | What it means |
 |-------|---------------|

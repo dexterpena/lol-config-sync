@@ -62,8 +62,9 @@
     </LinearGradientBrush>
 
     <!-- ===== Type ===== -->
-    <FontFamily x:Key="DisplayFont">Palatino Linotype, Georgia</FontFamily>
-    <FontFamily x:Key="UiFont">Bahnschrift, Segoe UI</FontFamily>
+    <!-- Cinzel and Inter ship inside the app (Assets/Fonts, SIL Open Font License) so every PC renders the same -->
+    <FontFamily x:Key="DisplayFont">pack://application:,,,/LolConfigSync;component/Assets/Fonts/#Cinzel, Palatino Linotype, Georgia</FontFamily>
+    <FontFamily x:Key="UiFont">pack://application:,,,/LolConfigSync;component/Assets/Fonts/#Inter, Segoe UI</FontFamily>
     <sys:Double x:Key="FontBody">14</sys:Double>
     <sys:Double x:Key="FontSmall">12.5</sys:Double>
     <sys:Double x:Key="FontHeading">17</sys:Double>

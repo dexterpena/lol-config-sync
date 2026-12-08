@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 The release workflow uses each version's section below as that release's notes on GitHub.
 
+## [1.2.1] - 2026-12-07
+
+- The main window is now landscape: your account and the **Accounts** list on the left, **What syncs** and the app's tools on the right. You can resize it.
+- The **Accounts** list scrolls on its own, so the window stays the same size however many accounts you have. With 8 or more accounts a search box filters the list by Riot ID.
+- Each account row shows when it last synced or was seen under its Riot ID.
+- New fonts: Cinzel for headings and Inter for everything else. Both ship with the app.
+
 ## [1.2.0] - 2026-12-07
 
 - Pick a **main account**. It stays main until you choose **Make main** on another account. Existing setups keep their current account as main.
