@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 The release workflow uses each version's section below as that release's notes on GitHub.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-07
 
 - Pick a **main account**. It stays main until you choose **Make main** on another account. Existing setups keep their current account as main.
 - Changes you make in-game on any other account no longer flow into your main setup. The account shows **Differs from main** instead, and main stays as it is.
