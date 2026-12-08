@@ -13,6 +13,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LolConfigSync.Core.Tests", "tests\LolConfigSync.Core.Tests\LolConfigSync.Core.Tests.csproj", "{E1819514-6CEC-441F-BE61-1B50B00CFF9B}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LolConfigSync.App.Tests", "tests\LolConfigSync.App.Tests\LolConfigSync.App.Tests.csproj", "{E1862792-A222-4DAE-BF61-F252BBC7226D}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -59,6 +61,18 @@ Global
 		{E1819514-6CEC-441F-BE61-1B50B00CFF9B}.Release|x64.Build.0 = Release|Any CPU
 		{E1819514-6CEC-441F-BE61-1B50B00CFF9B}.Release|x86.ActiveCfg = Release|Any CPU
 		{E1819514-6CEC-441F-BE61-1B50B00CFF9B}.Release|x86.Build.0 = Release|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Debug|x64.Build.0 = Debug|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Debug|x86.Build.0 = Debug|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Release|x64.ActiveCfg = Release|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Release|x64.Build.0 = Release|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Release|x86.ActiveCfg = Release|Any CPU
+		{E1862792-A222-4DAE-BF61-F252BBC7226D}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -67,5 +81,6 @@ Global
 		{30359A18-8BAC-4732-BEC9-EEA830173727} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{2C2EFDAC-2DEE-4DF8-8344-619B9394AB5A} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{E1819514-6CEC-441F-BE61-1B50B00CFF9B} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{E1862792-A222-4DAE-BF61-F252BBC7226D} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal
