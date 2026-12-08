@@ -155,8 +155,24 @@ public class MainDiffTests
 
         Assert.Equal([SnapshotPart.ItemSets, SnapshotPart.Client], items.Select(i => i.Part).ToArray());
         Assert.Contains("\"AltSet\" added", items[0].NewText);
-        Assert.Contains("lol-perks", items[1].NewText);
+        Assert.Equal("Runes preferences", items[1].NewText);
+        Assert.DoesNotContain("lol-perks", items[1].NewText);
         Assert.Equal("Client settings", items[1].Group);
+    }
+
+    [Fact]
+    public void Client_row_uses_friendly_names_deduplicated_with_fallback()
+    {
+        var main = Snapshot(EngineHarness.MainState());
+        main.ClientSettings = EngineHarness.Obj("""{"champ-select":{"data":1},"lol-champ-select":{"data":1},"lol-tft":{"data":1}}""");
+        var current = Snapshot(EngineHarness.MainState());
+        current.ClientSettings = EngineHarness.Obj("""{"champ-select":{"data":2},"lol-champ-select":{"data":2},"lol-tft":{"data":2}}""");
+
+        var item = Assert.Single(MainDiff.Build(main, current, new AppSettings(), new AccountOverrides(), Puuid));
+
+        Assert.Equal("Champ select, Teamfight Tactics", item.NewText);
+        Assert.Equal("Other client settings", SectionMap.ClientCategoryLabel("something-new"));
+        Assert.All(SectionMap.ClientSettingsCategories, c => Assert.NotEqual("Other client settings", SectionMap.ClientCategoryLabel(c)));
     }
 
     [Fact]

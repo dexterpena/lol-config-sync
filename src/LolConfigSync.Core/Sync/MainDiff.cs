@@ -40,7 +40,7 @@ public static class MainDiff
                     if (JsonNode.DeepEquals(mainValue, currentValue)) continue;
 
                     var syncSection = SectionMap.SectionFor(kind, section);
-                    keyItems.Add(new DiffItem(syncSection, Title(syncSection), SettingLabels.For(key), Text(mainValue), Text(currentValue), key, null));
+                    keyItems.Add(new DiffItem(syncSection, SectionMap.Title(syncSection), SettingLabels.For(key), Text(mainValue), Text(currentValue), key, null));
                 }
             }
         }
@@ -74,7 +74,7 @@ public static class MainDiff
             var changed = SectionMap.ClientSettingsCategories
                 .Where(c => !JsonNode.DeepEquals(main.ClientSettings[c], current.ClientSettings[c]))
                 .ToList();
-            if (changed.Count > 0) items.Add(PartItem(SyncSection.ClientSettings, "Client settings", SnapshotPart.Client, string.Join(", ", changed)));
+            if (changed.Count > 0) items.Add(PartItem(SyncSection.ClientSettings, "Client settings", SnapshotPart.Client, string.Join(", ", changed.Select(SectionMap.ClientCategoryLabel).Distinct())));
         }
         return items;
     }
@@ -126,19 +126,6 @@ public static class MainDiff
         SettingsKind.Game => SnapshotPart.Game,
         SettingsKind.Input => SnapshotPart.Input,
         _ => SnapshotPart.Video,
-    };
-
-    private static string Title(SyncSection section) => section switch
-    {
-        SyncSection.Hotkeys => "Hotkeys",
-        SyncSection.Interface => "Interface",
-        SyncSection.Game => "Game",
-        SyncSection.Sound => "Sound",
-        SyncSection.Video => "Graphics",
-        SyncSection.RunePages => "Rune pages",
-        SyncSection.ItemSets => "Item sets",
-        SyncSection.ClientSettings => "Client settings",
-        _ => section.ToString(),
     };
 
     private static string Text(JsonNode? value) => value?.GetValueKind() switch
