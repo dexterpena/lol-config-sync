@@ -463,7 +463,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             // Normal sync leaves room for tools. A restore uses the complete backed-up list.
             var sourcePages = restoring ? source.RunePages : RunePagePlanner.WithoutToolPages(source.RunePages, settings.ToolRunePagePrefixes);
             var accountPages = restoring ? backup.RunePages : RunePagePlanner.WithoutToolPages(backup.RunePages, settings.ToolRunePagePrefixes);
-            if ((sourcePages.Count == 0 && !restoring) || SamePages(accountPages, sourcePages, keepCurrentPage: restoring))
+            if ((sourcePages.Count == 0 && !restoring) || RunePagePlanner.SamePages(accountPages, sourcePages, keepCurrentPage: restoring))
             {
                 pushed.Add(SyncSection.RunePages);
             }
@@ -703,7 +703,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
                     var pages = RunePagePlanner.WithoutToolPages(
                         await gateway.GetEditableRunePagesAsync(ct).ConfigureAwait(false), store.LoadSettings().ToolRunePagePrefixes);
                     var merged = MergeCapturedPages(pages, main.RunePages);
-                    if (!SamePages(merged, main.RunePages)) { main.RunePages = merged; changed = true; }
+                    if (!RunePagePlanner.SamePages(merged, main.RunePages)) { main.RunePages = merged; changed = true; }
                 }).ConfigureAwait(false);
             }
             if (_pendingItemSets)
@@ -753,12 +753,6 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         if (_runeCapacityShortfall is not { } capacity) return captured;
         return [.. captured.Select(p => p?.DeepClone()), .. mainPages.Skip(capacity).Select(p => p?.DeepClone())];
     }
-
-    /// <summary>Compares the parts of rune pages we sync, ignoring server ids and timestamps.</summary>
-    private static bool SamePages(JsonArray a, JsonArray b, bool keepCurrentPage = false) =>
-        JsonNode.DeepEquals(
-            new JsonArray([.. RunePagePlanner.Plan(a, [], int.MaxValue, keepCurrentPage: keepCurrentPage).Create]),
-            new JsonArray([.. RunePagePlanner.Plan(b, [], int.MaxValue, keepCurrentPage: keepCurrentPage).Create]));
 
     // ================= reading an account =================
 
