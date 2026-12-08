@@ -119,14 +119,33 @@ public sealed class AppDataStore(string rootDir)
         var settings = LoadSettings();
         if (!string.IsNullOrEmpty(settings.MainAccountPuuid)) return;
         if (LoadMainSetup() is not { CapturedFromPuuid.Length: > 0 } setup) return;
-        settings.MainAccountPuuid = setup.CapturedFromPuuid;
-        settings.MainAccountRiotId = setup.CapturedFromRiotId;
-        SaveSettings(settings);
+        SetMainAccount(setup.CapturedFromPuuid, setup.CapturedFromRiotId);
     }
 
     public AppSettings LoadSettings() => TryRead<AppSettings>(SettingsPath) ?? new AppSettings();
 
-    public void SaveSettings(AppSettings settings) => WriteAtomic(SettingsPath, settings);
+    /// <summary>
+    /// Saves app settings. The main account identity is owned by the engine: the stored
+    /// <see cref="AppSettings.MainAccountPuuid"/> and <see cref="AppSettings.MainAccountRiotId"/> are kept,
+    /// whatever the caller passed, so a stale copy can never change or clear main (the caller's copy is refreshed
+    /// with the stored identity). Use <see cref="SetMainAccount"/> to change main.
+    /// </summary>
+    public void SaveSettings(AppSettings settings)
+    {
+        var stored = LoadSettings();
+        settings.MainAccountPuuid = stored.MainAccountPuuid;
+        settings.MainAccountRiotId = stored.MainAccountRiotId;
+        WriteAtomic(SettingsPath, settings);
+    }
+
+    /// <summary>Makes <paramref name="puuid"/> the main account (the only way main's identity changes).</summary>
+    public void SetMainAccount(string puuid, string? riotId)
+    {
+        var settings = LoadSettings();
+        settings.MainAccountPuuid = puuid;
+        settings.MainAccountRiotId = riotId;
+        WriteAtomic(SettingsPath, settings);
+    }
 
     /// <summary>
     /// Saves a backup named after <see cref="SetupSnapshot.CapturedAt"/> and prunes old ones for that account.

@@ -28,6 +28,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     public static readonly TimeSpan CaptureDebounce = TimeSpan.FromSeconds(3);
     public static readonly TimeSpan PostPushSettle = TimeSpan.FromSeconds(5);
     private static readonly IReadOnlySet<string> InGamePhases = new HashSet<string> { "InProgress", "Reconnect" };
+    public const string MainRestoreBlocked = "This is your main account. Make another account main first to restore it.";
     private static readonly SyncSection[] AllSections = Enum.GetValues<SyncSection>();
 
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -185,6 +186,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     public Task MakeMainAsync(CancellationToken ct) => LockedAsync(async token =>
     {
         if (_gateway is null || _account is null) throw new InvalidOperationException("Log into an account first.");
+        _phase = await _gateway.GetGameflowPhaseAsync(token).ConfigureAwait(false);
+        if (!IdlePhases.Contains(_phase)) throw new InvalidOperationException("Finish your game first, then make this account main.");
         var account = _account;
         var settings = store.LoadSettings();
         var previousPuuid = settings.MainAccountPuuid;
@@ -229,12 +232,21 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         return result ?? throw new InvalidOperationException("The logged-in account changed");
     }
 
-    /// <summary>Copies the picked differences from the previewed account into main and marks that account Synced.</summary>
-    public Task ApplyMainUpdateAsync(MainUpdatePreview preview, IReadOnlyCollection<DiffItem> picked, CancellationToken ct) =>
-        LockedAsync(async token =>
+    /// <summary>
+    /// Copies the picked differences from the previewed account into main and marks that account Synced.
+    /// Returns main's CapturedAt after the update (pass it to <see cref="UndoMainUpdateAsync"/>).
+    /// </summary>
+    public async Task<DateTimeOffset> ApplyMainUpdateAsync(MainUpdatePreview preview, IReadOnlyCollection<DiffItem> picked, CancellationToken ct)
+    {
+        DateTimeOffset? written = null;
+        await LockedAsync(async token =>
         {
             if (_account?.Puuid != preview.Account.Puuid) throw new InvalidOperationException("The logged-in account changed");
-            if (picked.Count == 0) return;
+            if (picked.Count == 0)
+            {
+                written = preview.MainCapturedAt;
+                return;
+            }
             var main = store.LoadMainSetup() ?? throw new InvalidOperationException("There is no main setup yet.");
             if (main.CapturedAt != preview.MainCapturedAt)
                 throw new InvalidOperationException("Main changed since you reviewed it. Review again.");
@@ -247,20 +259,26 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             updated.CapturedFromRiotId = account.RiotId;
             token.ThrowIfCancellationRequested();
             store.SaveMainSetup(updated);
+            written = updated.CapturedAt;
             // Differences left unpicked keep the account Changed.
             var state = MainDiff.HasDrift(updated, preview.Current, settings, store.LoadOverrides(), account.Puuid)
                 ? AccountSyncState.Changed
                 : AccountSyncState.Synced;
             SetAccountState(account, state, time.GetUtcNow());
             await OnMainChangedAsync(account.RiotId, account.Puuid, token).ConfigureAwait(false);
-        }, ct);
+        }, ct).ConfigureAwait(false);
+        return written ?? throw new InvalidOperationException("The logged-in account changed");
+    }
 
     /// <summary>
     /// Undoes the last main update: the previous main setup becomes main again, and the account it came from is
-    /// marked Changed (it still holds the values just taken back out of main).
+    /// marked Changed (it still holds the values just taken back out of main). Refuses when main's CapturedAt is no
+    /// longer <paramref name="expectedMainCapturedAt"/> (what the update wrote), i.e. main changed again since.
     /// </summary>
-    public Task UndoMainUpdateAsync(string undoneFromPuuid, CancellationToken ct) => LockedAsync(async token =>
+    public Task UndoMainUpdateAsync(string undoneFromPuuid, DateTimeOffset expectedMainCapturedAt, CancellationToken ct) => LockedAsync(async token =>
     {
+        if (store.LoadMainSetup()?.CapturedAt != expectedMainCapturedAt)
+            throw new InvalidOperationException("Main changed again, so it can't be undone.");
         var previous = store.LoadPreviousMainSetup() ?? throw new InvalidOperationException("There is nothing to undo.");
         previous.CapturedAt = time.GetUtcNow();
         store.SaveMainSetup(previous);
@@ -290,6 +308,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             {
                 throw new InvalidOperationException($"This backup belongs to {backup.CapturedFromRiotId}. Log into that account to restore it.");
             }
+            // Main's own changes are captured into main, so a restore there would be undone on the next login.
+            if (IsMainAccount(_account)) throw new InvalidOperationException(MainRestoreBlocked);
             _phase = await _gateway.GetGameflowPhaseAsync(token).ConfigureAwait(false);
             if (!IdlePhases.Contains(_phase)) throw new InvalidOperationException("Finish your game first, then restore.");
 
@@ -466,10 +486,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
         ct.ThrowIfCancellationRequested();
         store.SaveMainSetup(snapshot);
-        var settings = store.LoadSettings();
-        settings.MainAccountPuuid = account.Puuid;
-        settings.MainAccountRiotId = account.RiotId;
-        store.SaveSettings(settings);
+        store.SetMainAccount(account.Puuid, account.RiotId);
         _isMain = true;
         SetAccountState(account, AccountSyncState.Synced, time.GetUtcNow());
         MarkPushed(account, AllSections, failed.Contains(SnapshotPart.Client) ? [] : SectionMap.ClientSettingsCategories,
@@ -965,6 +982,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     /// </summary>
     private void IgnoreUnsyncedClientCategories(SetupSnapshot current, SetupSnapshot main)
     {
+        var pushedThisSession = _pushedPuuid == current.CapturedFromPuuid;
+        var clientEnabled = store.LoadSettings().IsEnabled(SyncSection.ClientSettings);
         foreach (var category in SectionMap.ClientSettingsCategories)
         {
             if (main.ClientSettings[category] is not JsonObject wanted)
@@ -975,7 +994,12 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             var has = current.ClientSettings[category] as JsonObject;
             var covered = has?["data"] is JsonObject existing && wanted["data"] is JsonObject desired &&
                 desired.All(pair => existing.TryGetPropertyValue(pair.Key, out var v) && JsonNode.DeepEquals(pair.Value, v));
-            if (!_capturableClientCategories.Contains(category) || covered)
+            // Before the first push to this account this session, use the push's own rule: a category is synced
+            // when main has a value and the account's preference format isn't newer.
+            var syncable = pushedThisSession
+                ? _capturableClientCategories.Contains(category)
+                : clientEnabled && (has is null || SchemaVersion(has) <= SchemaVersion(wanted));
+            if (!syncable || covered)
                 current.ClientSettings[category] = wanted.DeepClone();
         }
     }

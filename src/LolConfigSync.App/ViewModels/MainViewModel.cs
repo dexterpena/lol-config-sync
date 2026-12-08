@@ -432,6 +432,7 @@ public sealed class MainViewModel : ObservableObject
     private static readonly TimeSpan UndoWindow = TimeSpan.FromSeconds(10);
     private readonly DispatcherTimer _undoTimer;
     private string? _undoFromPuuid;
+    private DateTimeOffset _undoMainCapturedAt;
     private string _undoText = "";
 
     public ICommand UndoMainUpdateCommand { get; }
@@ -454,13 +455,14 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
         if (_shell.ShowReviewChanges(preview) is not { Count: > 0 } picked) return;
-        await _host.Engine.ApplyMainUpdateAsync(preview, picked, CancellationToken.None);
-        ShowUndo(preview.Account, picked.Count);
+        var written = await _host.Engine.ApplyMainUpdateAsync(preview, picked, CancellationToken.None);
+        ShowUndo(preview.Account, picked.Count, written);
     }
 
-    private void ShowUndo(LolConfigSync.Core.League.Account from, int count)
+    private void ShowUndo(LolConfigSync.Core.League.Account from, int count, DateTimeOffset mainCapturedAt)
     {
         _undoFromPuuid = from.Puuid;
+        _undoMainCapturedAt = mainCapturedAt;
         UndoText = $"Main updated from {from.RiotId} · {count} {(count == 1 ? "setting" : "settings")}";
         Raise(nameof(HasUndo));
         _undoTimer.Stop();
@@ -482,7 +484,7 @@ public sealed class MainViewModel : ObservableObject
         _undoTimer.Stop(); // don't let the banner vanish while the undo runs
         try
         {
-            await _host.Engine.UndoMainUpdateAsync(puuid, CancellationToken.None);
+            await _host.Engine.UndoMainUpdateAsync(puuid, _undoMainCapturedAt, CancellationToken.None);
         }
         catch
         {
@@ -576,6 +578,7 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (!Set(ref _startWithWindows, value)) return;
+            _settings = _store.LoadSettings(); // don't write back a stale copy of the other settings
             _settings.StartWithWindows = value;
             _store.SaveSettings(_settings);
             if (!AppDataStore.IsSandboxed && Environment.ProcessPath is { } exe) StartupRegistration.Apply(value, exe);

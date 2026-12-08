@@ -2,6 +2,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using LolConfigSync.Core.Model;
 using LolConfigSync.Core.Presentation;
+using LolConfigSync.Core.Sync;
 
 namespace LolConfigSync.App.ViewModels;
 
@@ -48,7 +49,7 @@ public sealed class AccountRowViewModel : ObservableObject
         PillStyleKey = pill.StyleKey;
 
         MakeMainCommand = new RelayCommand(() => actions.MakeMain(this), () => IsLoggedIn && !IsMain, actions.OnError);
-        RestoreOriginalCommand = new RelayCommand(() => actions.RestoreOriginal(this), () => IsLoggedIn && OriginalBackupPath is not null,
+        RestoreOriginalCommand = new RelayCommand(() => actions.RestoreOriginal(this), () => !IsMain && IsLoggedIn && OriginalBackupPath is not null,
             actions.OnError);
         BackupsCommand = new RelayCommand(() => actions.ShowBackups(this));
         SyncToMainCommand = new RelayCommand(actions.SyncToMain, () => IsLoggedIn && !IsMain, actions.OnError);
@@ -97,7 +98,8 @@ public sealed class AccountRowViewModel : ObservableObject
         : IsLoggedIn ? $"Use {RiotId}'s settings as the main setup"
         : $"Log into {RiotId} to make it your main account";
 
-    public string RestoreOriginalToolTip => !IsLoggedIn ? $"Log into {RiotId} to restore"
+    public string RestoreOriginalToolTip => IsMain ? SyncEngine.MainRestoreBlocked
+        : !IsLoggedIn ? $"Log into {RiotId} to restore"
         : OriginalBackupPath is null ? $"There's no backup of {RiotId} from before its first sync"
         : $"Put back {RiotId}'s settings from before its first sync";
 
