@@ -231,6 +231,13 @@ public partial class App : Application, IAppShell
         ShowChild(backups);
     }
 
+    // Task 7 narrows the window to this account's backups.
+    public void ShowBackupsFor(string puuid) => ShowBackups();
+
+    // Placeholder until the Review changes dialog (Task 6).
+    public void ShowReviewChanges(LolConfigSync.Core.Sync.MainUpdatePreview preview) =>
+        ShowMessage("Update main", $"{preview.Items.Count} settings differ.");
+
     public void OpenFolder(string path)
     {
         Directory.CreateDirectory(path);

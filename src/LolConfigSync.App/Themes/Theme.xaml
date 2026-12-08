@@ -98,6 +98,86 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
+    <!-- ===== Sync-state pills: glyph + label, colour only reinforces. Text is at least 4.5:1 on its fill. ===== -->
+    <SolidColorBrush x:Key="AmberBrush" Color="#F0B232" />
+    <SolidColorBrush x:Key="AmberDeepBrush" Color="#3A2A0E" />
+    <SolidColorBrush x:Key="AmberEdgeBrush" Color="#8A6418" />
+    <SolidColorBrush x:Key="SlateBrush" Color="#B4BFCC" />
+    <SolidColorBrush x:Key="SlateDeepBrush" Color="#1C2633" />
+    <SolidColorBrush x:Key="SlateEdgeBrush" Color="#4A5A6E" />
+
+    <Style x:Key="PillBase" TargetType="Border">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Padding" Value="8,2,9,3" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="TextElement.FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="TextElement.FontSize" Value="{StaticResource FontSmall}" />
+        <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+    </Style>
+    <Style x:Key="PillMain" TargetType="Border" BasedOn="{StaticResource PillBase}">
+        <Setter Property="Background" Value="{StaticResource GoldDeepBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource GoldDarkBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource GoldBrightBrush}" />
+    </Style>
+    <Style x:Key="PillSynced" TargetType="Border" BasedOn="{StaticResource PillBase}">
+        <Setter Property="Background" Value="{StaticResource TealDeepBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource TealMidBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource TealBrush}" />
+    </Style>
+    <Style x:Key="PillChanged" TargetType="Border" BasedOn="{StaticResource PillBase}">
+        <Setter Property="Background" Value="{StaticResource AmberDeepBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource AmberEdgeBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource AmberBrush}" />
+    </Style>
+    <Style x:Key="PillNotSynced" TargetType="Border" BasedOn="{StaticResource PillBase}">
+        <Setter Property="Background" Value="{StaticResource SlateDeepBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SlateEdgeBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource SlateBrush}" />
+    </Style>
+
+    <!-- "Logged in" tag on an account row -->
+    <Style x:Key="TagText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource TealBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Square icon button (the ⋯ on account rows) -->
+    <Style x:Key="HexIconButton" TargetType="Button">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource TextSoftBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource HexFocusVisual}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Frame" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,3" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Frame" Property="Background" Value="{StaticResource RaisedBrush}" />
+                            <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource GoldDarkBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource GoldBrightBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Frame" Property="Background" Value="{StaticResource AbyssBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Keyboard focus: a teal outline offset from the control -->
     <Style x:Key="HexFocusVisual">
         <Setter Property="Control.Template">
