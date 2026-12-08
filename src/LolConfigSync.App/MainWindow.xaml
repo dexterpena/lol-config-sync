@@ -36,7 +36,7 @@
                         <Ellipse x:Name="IconRing" Stroke="{StaticResource GoldDarkBrush}" StrokeThickness="1.5" />
                     </Grid>
                     <TextBlock Grid.Column="1" Text="{Binding RiotId}" Style="{StaticResource BodyText}" FontWeight="SemiBold"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding RiotId}" />
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding RiotId}" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <Border Style="{Binding PillStyleKey, Converter={StaticResource StyleKey}}">
                             <TextBlock Text="{Binding PillText}" />

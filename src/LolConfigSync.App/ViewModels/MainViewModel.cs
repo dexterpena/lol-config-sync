@@ -404,20 +404,19 @@ public sealed class MainViewModel : ObservableObject
 
     private void RefreshStatusDetail(SyncStatus status)
     {
+        // The engine keeps its last note. A note that was already showing for the previous account is no longer
+        // news, but one published together with the new account is. Each note is a new string, so compare references.
         var puuid = status.Account?.Puuid;
         if (puuid != _detailPuuid)
         {
-            // A note left over from the previous account is no longer news.
             _detailPuuid = puuid;
-            _staleDetail = status.Detail;
-            _statusDetail = null;
+            _staleDetail = _lastSeenDetail;
         }
-        else if (status.Detail != _staleDetail)
-        {
-            _staleDetail = null;
-            _statusDetail = status.Detail;
-        }
+        _lastSeenDetail = status.Detail;
+        _statusDetail = ReferenceEquals(status.Detail, _staleDetail) ? null : status.Detail;
     }
+
+    private string? _lastSeenDetail;
 
     private async Task ConfirmMakeMainAsync()
     {

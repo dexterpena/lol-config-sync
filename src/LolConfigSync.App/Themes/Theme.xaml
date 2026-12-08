@@ -98,6 +98,17 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
+    <!-- Keyboard focus: a teal outline offset from the control -->
+    <Style x:Key="HexFocusVisual">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Rectangle Margin="-3" Stroke="{StaticResource TealBrush}" StrokeThickness="1" SnapsToDevicePixels="True" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ===== Sync-state pills: glyph + label, colour only reinforces. Text is at least 4.5:1 on its fill. ===== -->
     <SolidColorBrush x:Key="AmberBrush" Color="#F0B232" />
     <SolidColorBrush x:Key="AmberDeepBrush" Color="#3A2A0E" />
@@ -173,17 +184,6 @@
                             <Setter TargetName="Frame" Property="Background" Value="{StaticResource AbyssBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- Keyboard focus: a teal outline offset from the control -->
-    <Style x:Key="HexFocusVisual">
-        <Setter Property="Control.Template">
-            <Setter.Value>
-                <ControlTemplate>
-                    <Rectangle Margin="-3" Stroke="{StaticResource TealBrush}" StrokeThickness="1" SnapsToDevicePixels="True" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

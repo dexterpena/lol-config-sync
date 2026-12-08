@@ -14,6 +14,7 @@ public sealed record Pill(string Text, string StyleKey)
         {
             AccountSyncState.Synced => new("✓ In sync with main", "PillSynced"),
             AccountSyncState.Changed => new("● Differs from main", "PillChanged"),
+            AccountSyncState.NeverSynced => new("○ Never synced", "PillNotSynced"),
             _ => new("⊘ Not synced", "PillNotSynced"),
         };
 }
