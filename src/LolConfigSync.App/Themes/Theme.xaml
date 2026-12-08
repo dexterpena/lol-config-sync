@@ -379,14 +379,22 @@
                     <StackPanel Orientation="Horizontal" Background="Transparent">
                         <Border x:Name="Box" Width="16" Height="16" BorderThickness="1" VerticalAlignment="Center"
                                 BorderBrush="{StaticResource GoldDarkBrush}" Background="{StaticResource AbyssBrush}">
-                            <Path x:Name="Mark" Data="M2.5,8 L6.5,12 L13.5,4" Stroke="{StaticResource TealBrush}" StrokeThickness="2"
-                                  Visibility="Collapsed" />
+                            <Grid>
+                                <Path x:Name="Mark" Data="M2.5,8 L6.5,12 L13.5,4" Stroke="{StaticResource TealBrush}" StrokeThickness="2"
+                                      Visibility="Collapsed" />
+                                <!-- Mixed: some of a group's items are ticked -->
+                                <Rectangle x:Name="Dash" Width="8" Height="2" Fill="{StaticResource TealBrush}" Visibility="Collapsed" />
+                            </Grid>
                         </Border>
                         <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource TealMidBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="{x:Null}">
+                            <Setter TargetName="Dash" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource TealMidBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">

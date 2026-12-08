@@ -234,9 +234,12 @@ public partial class App : Application, IAppShell
     // Task 7 narrows the window to this account's backups.
     public void ShowBackupsFor(string puuid) => ShowBackups();
 
-    // Placeholder until the Review changes dialog (Task 6).
-    public void ShowReviewChanges(LolConfigSync.Core.Sync.MainUpdatePreview preview) =>
-        ShowMessage("Update main", $"{preview.Items.Count} settings differ.");
+    public IReadOnlyCollection<LolConfigSync.Core.Sync.DiffItem>? ShowReviewChanges(LolConfigSync.Core.Sync.MainUpdatePreview preview)
+    {
+        var review = new ReviewChangesWindow(preview);
+        ShowChild(review);
+        return review.Picked;
+    }
 
     public void OpenFolder(string path)
     {

@@ -76,11 +76,10 @@ public sealed class MainViewModel : ObservableObject
         Action<Exception> onError = e => shell.ShowError(e);
         SyncNowCommand = new RelayCommand(() => _host.Engine.PushMainSetupAsync(CancellationToken.None), () => HasAccount && HasMainSetup, onError);
         MakeMainCommand = new RelayCommand(ConfirmMakeMainAsync, () => HasAccount && !IsMainAccount, onError);
-        UpdateMainCommand = new RelayCommand(async () =>
-        {
-            var preview = await _host.Engine.PreviewMainUpdateAsync(CancellationToken.None);
-            shell.ShowReviewChanges(preview);
-        }, () => HasAccount && HasMainSetup && !IsMainAccount, onError);
+        UpdateMainCommand = new RelayCommand(ReviewAndUpdateMainAsync, () => HasAccount && HasMainSetup && !IsMainAccount, onError);
+        UndoMainUpdateCommand = new RelayCommand(UndoMainUpdateAsync, () => _undoFromPuuid is not null, onError);
+        _undoTimer = new DispatcherTimer(UndoWindow, DispatcherPriority.Normal, (_, _) => HideUndo(), dispatcher);
+        _undoTimer.Stop();
         _rowActions = new AccountRowActions(
             MakeMain: _ => ConfirmMakeMainAsync(),
             RestoreOriginal: ConfirmRestoreOriginalAsync,
@@ -429,6 +428,61 @@ public sealed class MainViewModel : ObservableObject
         await _host.Engine.MakeMainAsync(CancellationToken.None);
     }
 
+    // ---- update main from the logged-in account, with a short-lived undo ----
+    private static readonly TimeSpan UndoWindow = TimeSpan.FromSeconds(10);
+    private readonly DispatcherTimer _undoTimer;
+    private string? _undoFromPuuid;
+    private string _undoText = "";
+
+    public ICommand UndoMainUpdateCommand { get; }
+
+    /// <summary>"Main updated from Alt#EUW · 12 settings", shown with an Undo link for a few seconds.</summary>
+    public string UndoText
+    {
+        get => _undoText;
+        private set => Set(ref _undoText, value);
+    }
+
+    public bool HasUndo => _undoFromPuuid is not null;
+
+    private async Task ReviewAndUpdateMainAsync()
+    {
+        var preview = await _host.Engine.PreviewMainUpdateAsync(CancellationToken.None);
+        if (preview.Items.Count == 0)
+        {
+            _shell.ShowMessage("Nothing to update", $"{preview.Account.RiotId} already matches your main setup.");
+            return;
+        }
+        if (_shell.ShowReviewChanges(preview) is not { Count: > 0 } picked) return;
+        await _host.Engine.ApplyMainUpdateAsync(preview, picked, CancellationToken.None);
+        ShowUndo(preview.Account, picked.Count);
+    }
+
+    private void ShowUndo(LolConfigSync.Core.League.Account from, int count)
+    {
+        _undoFromPuuid = from.Puuid;
+        UndoText = $"Main updated from {from.RiotId} · {count} {(count == 1 ? "setting" : "settings")}";
+        Raise(nameof(HasUndo));
+        _undoTimer.Stop();
+        _undoTimer.Start();
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void HideUndo()
+    {
+        _undoTimer.Stop();
+        _undoFromPuuid = null;
+        Raise(nameof(HasUndo));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private async Task UndoMainUpdateAsync()
+    {
+        if (_undoFromPuuid is not { } puuid) return;
+        HideUndo();
+        await _host.Engine.UndoMainUpdateAsync(puuid, CancellationToken.None);
+    }
+
     private async Task ConfirmRestoreOriginalAsync(AccountRowViewModel row)
     {
         if (row.OriginalBackupPath is not { } path) return;
@@ -584,8 +638,8 @@ public interface IAppShell
     /// <summary>The backups window, for one account's backups.</summary>
     void ShowBackupsFor(string puuid);
 
-    /// <summary>Lets the user pick which differences to copy into main, then applies them.</summary>
-    void ShowReviewChanges(MainUpdatePreview preview);
+    /// <summary>Lets the user pick which differences to copy into main. Null when they cancel.</summary>
+    IReadOnlyCollection<DiffItem>? ShowReviewChanges(MainUpdatePreview preview);
     void OpenFolder(string path);
     void ShowMessage(string title, string message);
     void Notify(string message);
