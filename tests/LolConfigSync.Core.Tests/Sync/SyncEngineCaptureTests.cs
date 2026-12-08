@@ -24,6 +24,16 @@ public sealed class SyncEngineCaptureTests : IDisposable
         return gw;
     }
 
+    /// <summary>Logs Main in, pushes the main setup, and waits out the settle window. Only main's changes reach the main setup.</summary>
+    private async Task<FakeLeagueGateway> PushedMainAsync()
+    {
+        _h.SeedMainSetup();
+        var gw = new FakeLeagueGateway(Main, MainState());
+        await _h.Engine.OnConnectedAsync(gw, default);
+        _h.Time.Advance(TimeSpan.FromSeconds(6));
+        return gw;
+    }
+
     private async Task AdvanceAndFlushAsync(TimeSpan by)
     {
         _h.Time.Advance(by);
@@ -35,7 +45,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
     [Fact]
     public async Task Game_setting_change_captured_after_debounce()
     {
-        await PushedAltAsync();
+        await PushedMainAsync();
 
         await _h.Engine.HandleLcuEventAsync(Event(GameUri, Obj("""{"HUD":{"GlobalScale":0.9}}""")), default);
         await AdvanceAndFlushAsync(TimeSpan.FromSeconds(2));
@@ -43,7 +53,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
 
         await AdvanceAndFlushAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(0.9, MainScale());
-        Assert.Equal("Alt#EUW", _h.Store.LoadMainSetup()!.CapturedFromRiotId);
+        Assert.Equal("Dex#NA1", _h.Store.LoadMainSetup()!.CapturedFromRiotId);
     }
 
     [Fact]
@@ -78,7 +88,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
     [Fact]
     public async Task Excluded_and_disabled_keys_not_captured()
     {
-        await PushedAltAsync();
+        await PushedMainAsync();
         _h.SetSettings(s =>
         {
             s.ExcludedKeys.Add("game:HUD.GlobalScale");
@@ -96,7 +106,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
     [Fact]
     public async Task Unchanged_values_produce_no_save()
     {
-        await PushedAltAsync();
+        await PushedMainAsync();
         var before = _h.Store.LoadMainSetup()!.CapturedAt;
 
         await _h.Engine.HandleLcuEventAsync(Event(GameUri, Obj("""{"HUD":{"GlobalScale":0.5}}""")), default);
@@ -108,7 +118,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
     [Fact]
     public async Task Rune_pages_change_replaces_main_pages()
     {
-        var gw = await PushedAltAsync();
+        var gw = await PushedMainAsync();
         gw.State.Pages.Add(Obj("""{"id":99,"name":"NewPage","primaryStyleId":8000,"subStyleId":8100,"selectedPerkIds":[9]}"""));
 
         await _h.Engine.HandleLcuEventAsync(Event("/lol-perks/v1/pages", new JsonArray()), default);
@@ -120,7 +130,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
     [Fact]
     public async Task Item_set_and_allowlisted_client_category_captured()
     {
-        var gw = await PushedAltAsync();
+        var gw = await PushedMainAsync();
         gw.State.ItemSets = [Obj("""{"title":"Edited"}""")];
         gw.State.Client["lol-perks"] = Obj("""{"data":{"x":2},"schemaVersion":1}""");
 
@@ -136,7 +146,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
     [Fact]
     public async Task Non_allowlisted_client_category_ignored()
     {
-        var gw = await PushedAltAsync();
+        var gw = await PushedMainAsync();
         gw.State.Client["lol-loot"] = Obj("""{"data":{"seen":true},"schemaVersion":1}""");
 
         await _h.Engine.HandleLcuEventAsync(Event("/lol-settings/v2/account/LCUPreferences/lol-loot", null), default);
@@ -154,7 +164,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
         const string perks = "lol-perks";
         const string prefix = LeagueGateway.ClientSettingsPrefix;
         _h.SeedMainSetup(s => s.ClientSettings[party] = Obj("""{"data":{"seen":true},"schemaVersion":1}"""));
-        var gw = new FakeLeagueGateway(Alt, AltState());
+        var gw = new FakeLeagueGateway(Main, MainState());
         gw.State.Client[party] = Obj("""{"data":{"seen":false},"schemaVersion":1}""");
         if (incompatibleFormat) gw.State.Client[party]["schemaVersion"] = 2;
         else
@@ -189,7 +199,7 @@ public sealed class SyncEngineCaptureTests : IDisposable
     [Fact]
     public async Task Video_captured_when_leaving_game()
     {
-        await PushedAltAsync();
+        await PushedMainAsync();
         await _h.Engine.HandleLcuEventAsync(Event("/lol-gameflow/v1/gameflow-phase", JsonValue.Create("InProgress")), default);
         _h.Video.Values = Obj("""{"Performance":{"ShadowQuality":"0"}}""");
 

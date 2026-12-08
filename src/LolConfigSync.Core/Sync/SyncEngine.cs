@@ -35,6 +35,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     private bool _promptPending;
     private string _phase = "None";
     private SyncStatus _status = SyncStatus.Initial;
+    private AccountSyncState _accountState;
+    private bool _isMain;
 
     // Capture is allowed only for the account we last pushed to, after the settle window,
     // and only for sections that push wrote successfully.
@@ -53,6 +55,9 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
     public SyncStatus Status => _status;
     public event Action<SyncStatus>? StatusChanged;
+
+    /// <summary>Raised whenever the account registry is saved.</summary>
+    public event Action? AccountsChanged;
 
     /// <summary>A short message worth showing the user (e.g. a tray toast).</summary>
     public event Action<string>? Notify;
@@ -157,7 +162,10 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
     // ================= user actions =================
 
-    /// <summary>"Sync now": push the main setup to the current account (waits until out of a game).</summary>
+    /// <summary>
+    /// "Sync now": push the main setup to the current account (waits until out of a game), even one that
+    /// keeps its own settings.
+    /// </summary>
     public Task PushMainSetupAsync(CancellationToken ct) => LockedAsync(async token =>
     {
         if (_gateway is null || _account is null) return;
@@ -174,8 +182,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     }, ct);
 
     /// <summary>
-    /// Pushes a backup back to its own account, unfiltered. Capturing is then paused for that
-    /// account until the next login or "Sync now", so the restored values don't leak into the main setup.
+    /// Pushes a backup back to its own account, unfiltered, and marks the account as keeping its own settings.
+    /// Capturing is then paused for that account until "Sync now", so the restored values don't leak into the main setup.
     /// </summary>
     public async Task<SyncStatus> RestoreBackupAsync(string backupPath, CancellationToken ct)
     {
@@ -211,7 +219,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         store.SaveSettings(settings);
         edited.CapturedAt = time.GetUtcNow();
         store.SaveMainSetup(edited);
-        if (_gateway is null || _account is null) return;
+        if (_gateway is null || _account is null || KeepsOwnSettings) return;
         ClearPending();
         _pushPending = true;
         await TryPushAsync(token).ConfigureAwait(false);
@@ -221,7 +229,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     public Task SaveAccountOverridesAsync(AccountOverrides overrides, CancellationToken ct) => LockedAsync(async token =>
     {
         store.SaveOverrides(overrides);
-        if (_gateway is null || _account is null || store.LoadMainSetup() is null) return;
+        if (_gateway is null || _account is null || KeepsOwnSettings || store.LoadMainSetup() is null) return;
         ClearPending();
         _pushPending = true;
         await TryPushAsync(token).ConfigureAwait(false);
@@ -286,12 +294,26 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         ResetAccount();
         _account = account;
         _accountToken = login;
+
+        store.EnsureMainAccount();
+        var registry = store.LoadAccounts();
+        registry.Upsert(account, time.GetUtcNow());
+        SaveAccounts(registry);
+        _accountState = registry.StateOf(account.Puuid);
+        _isMain = IsMainAccount(account);
         SetStatus(SyncState.Connected, account, warnings: []);
 
         if (store.LoadMainSetup() is null)
         {
             _promptPending = true;
             await TryPromptAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (KeepsOwnSettings)
+        {
+            // Never pushed to automatically, and nothing is captured from it until "Sync now".
+            SetStatus(SyncState.Synced, account);
             return;
         }
 
@@ -349,6 +371,12 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
         ct.ThrowIfCancellationRequested();
         store.SaveMainSetup(snapshot);
+        var settings = store.LoadSettings();
+        settings.MainAccountPuuid = account.Puuid;
+        settings.MainAccountRiotId = account.RiotId;
+        store.SaveSettings(settings);
+        _isMain = true;
+        SetAccountState(account, AccountSyncState.Synced, time.GetUtcNow());
         MarkPushed(account, AllSections, failed.Contains(SnapshotPart.Client) ? [] : SectionMap.ClientSettingsCategories,
             runeShortfallCapacity: null);
         SetStatus(SyncState.Synced, account, lastSync: time.GetUtcNow(), warnings: warnings);
@@ -522,6 +550,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
         ct.ThrowIfCancellationRequested(); // the client went away mid-push: don't report success
         MarkPushed(account, pushed, capturableClientCategories, shortfallCapacity);
+        if (restoring) SetAccountState(account, AccountSyncState.OwnSettings);
+        else SetAccountState(account, AccountSyncState.Synced, time.GetUtcNow());
         SetStatus(SyncState.Synced, account, lastSync: time.GetUtcNow(), warnings: warnings);
         foreach (var w in warnings) FileLog.Info($"Sync to {account.RiotId}: {w}");
 
@@ -622,7 +652,10 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
                 var baseline = own ? overrides.Get(puuid, key) : saved?[name];
                 if ((own || saved?.ContainsKey(name) == true) && JsonNode.DeepEquals(value, baseline))
                 {
-                    pending.Remove(key); // Reverted before the flush; keep changes to other keys.
+                    // Reverted before the flush; keep changes to other keys. Still flush, so an account
+                    // reverted back to main is seen as in sync again.
+                    pending.Remove(key);
+                    queued = true;
                     continue;
                 }
                 pending[key] = value?.DeepClone();
@@ -672,6 +705,13 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             return;
         }
 
+        if (IsMainAccount(account)) await FlushToMainAsync(gateway, account, main, ct).ConfigureAwait(false);
+        else await CheckDriftAsync(gateway, account, main, ct).ConfigureAwait(false);
+    }, CancellationToken.None);
+
+    /// <summary>On the main account, the user's changes become the main setup.</summary>
+    private async Task FlushToMainAsync(ILeagueGateway? gateway, Account account, SetupSnapshot main, CancellationToken ct)
+    {
         var changed = false;
         foreach (var (key, value) in _pendingValues)
         {
@@ -685,13 +725,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             changed = true;
         }
 
-        var ownChanged = _pendingOwn.Count > 0;
-        if (ownChanged)
-        {
-            var overrides = store.LoadOverrides();
-            foreach (var (key, value) in _pendingOwn) overrides.Set(account.Puuid, account.RiotId, key, value);
-            store.SaveOverrides(overrides);
-        }
+        var ownChanged = SavePendingOwnValues(account);
 
         var warnings = new List<string>();
         if (gateway is not null)
@@ -742,7 +776,63 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             SetStatus(_status.State, account, lastSync: changed || ownChanged ? time.GetUtcNow() : null,
                 warnings: warnings.Count > 0 ? warnings : null);
         }
-    }, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// On any other account, main is never written. The account's own values are still saved, and the account is
+    /// compared with main to mark it Changed or Synced.
+    /// </summary>
+    private async Task CheckDriftAsync(ILeagueGateway? gateway, Account account, SetupSnapshot main, CancellationToken ct)
+    {
+        var ownChanged = SavePendingOwnValues(account);
+        var pendingValues = new Dictionary<SettingKey, JsonNode?>(_pendingValues);
+        ClearPending();
+        if (gateway is null) return;
+
+        var (current, unreadable, warnings) = await CaptureAsync(gateway, account, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var lastSync = ownChanged ? time.GetUtcNow() : (DateTimeOffset?)null;
+        if (unreadable.Contains(SnapshotPart.Game) && unreadable.Contains(SnapshotPart.Input))
+        {
+            SetStatus(_status.State, account, lastSync: lastSync, warnings: warnings);
+            return;
+        }
+
+        // Change events can be newer than what the client returns from a read.
+        foreach (var (key, value) in pendingValues)
+        {
+            var target = current.Settings(key.Kind);
+            if (target[key.Section] is not JsonObject section)
+            {
+                section = [];
+                target[key.Section] = section;
+            }
+            section[key.Name] = value?.DeepClone();
+        }
+        current.UnreadableParts = unreadable;
+        var settings = store.LoadSettings();
+        if (!unreadable.Contains(SnapshotPart.Runes))
+        {
+            // Pages the account had no room for are not differences.
+            current.RunePages = MergeCapturedPages(RunePagePlanner.WithoutToolPages(current.RunePages, settings.ToolRunePagePrefixes), main.RunePages);
+        }
+
+        var state = MainDiff.HasDrift(main, current, settings, store.LoadOverrides(), account.Puuid)
+            ? AccountSyncState.Changed
+            : AccountSyncState.Synced;
+        if (state != _accountState) SetAccountState(account, state);
+        SetStatus(_status.State, account, lastSync: lastSync, warnings: warnings.Count > 0 ? warnings : null);
+    }
+
+    /// <summary>Saves changes to the account's own values; returns whether there were any.</summary>
+    private bool SavePendingOwnValues(Account account)
+    {
+        if (_pendingOwn.Count == 0) return false;
+        var overrides = store.LoadOverrides();
+        foreach (var (key, value) in _pendingOwn) overrides.Set(account.Puuid, account.RiotId, key, value);
+        store.SaveOverrides(overrides);
+        return true;
+    }
 
     /// <summary>
     /// On an account that couldn't fit every main page, the account only holds the first <c>capacity</c>
@@ -834,6 +924,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         _runeCapacityShortfall = null;
         _pushPending = false;
         _promptPending = false;
+        _accountState = AccountSyncState.NeverSynced;
+        _isMain = false;
         ClearPending();
     }
 
@@ -874,7 +966,29 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
     private void SetStatus(SyncState state, Account? account, DateTimeOffset? lastSync = null, IReadOnlyList<string>? warnings = null)
     {
-        _status = new SyncStatus(state, account, lastSync ?? _status.LastSync, warnings ?? _status.Warnings);
+        _status = new SyncStatus(state, account, lastSync ?? _status.LastSync, warnings ?? _status.Warnings,
+            account is null ? AccountSyncState.NeverSynced : _accountState, account is not null && _isMain);
         StatusChanged?.Invoke(_status);
+    }
+
+    /// <summary>The logged-in account keeps its own settings: it is never pushed to automatically.</summary>
+    private bool KeepsOwnSettings => !_isMain && _accountState == AccountSyncState.OwnSettings;
+
+    private bool IsMainAccount(Account account) => store.LoadSettings().MainAccountPuuid == account.Puuid;
+
+    /// <summary>Records <paramref name="account"/>'s sync state; <paramref name="syncedAt"/> is kept when null.</summary>
+    private void SetAccountState(Account account, AccountSyncState state, DateTimeOffset? syncedAt = null)
+    {
+        var registry = store.LoadAccounts();
+        registry.Upsert(account, time.GetUtcNow());
+        registry.SetState(account.Puuid, state, syncedAt);
+        SaveAccounts(registry);
+        if (account.Puuid == _account?.Puuid) _accountState = state;
+    }
+
+    private void SaveAccounts(AccountRegistry registry)
+    {
+        store.SaveAccounts(registry);
+        AccountsChanged?.Invoke();
     }
 }
