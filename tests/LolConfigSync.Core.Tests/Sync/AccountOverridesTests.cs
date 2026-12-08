@@ -90,10 +90,12 @@ public sealed class AccountOverridesTests : IDisposable
         await _h.Engine.HandleLcuEventAsync(Event(GameUri, Obj("""{"HUD":{"GlobalScale":0.8},"General":{"CursorScale":3}}""")), default);
         await FlushAsync();
 
+        // Alt is not the main account: its own value is saved, its other change only marks it Changed.
         var main = _h.Store.LoadMainSetup()!;
         Assert.Equal(0.5, main.GameSettings["HUD"]!["GlobalScale"]!.GetValue<double>());
-        Assert.Equal(3, main.GameSettings["General"]!["CursorScale"]!.GetValue<int>());
+        Assert.Equal(1, main.GameSettings["General"]!["CursorScale"]!.GetValue<int>());
         Assert.Equal(0.8, _h.Store.LoadOverrides().Get(Alt.Puuid, SettingKey.Parse("game:HUD.GlobalScale"))!.GetValue<double>());
+        Assert.Equal(AccountSyncState.Changed, _h.Store.LoadAccounts().StateOf(Alt.Puuid));
     }
 
     [Fact]

@@ -37,9 +37,9 @@ public sealed class SyncEngineSafetyTests : IDisposable
     public async Task Shortfall_account_capture_keeps_main_pages_beyond_capacity()
     {
         _h.SeedMainSetup(s => s.RunePages = [Page(1, "MainPage"), Page(2, "Second"), Page(3, "Third")]);
-        var state = AltState();
+        var state = MainState();
         state.Capacity = 2; // one slot is kept free for Porofessor, so one page fits
-        var gw = new FakeLeagueGateway(Alt, state);
+        var gw = new FakeLeagueGateway(Main, state);
         await _h.Engine.OnConnectedAsync(gw, default);
         _h.Time.Advance(TimeSpan.FromSeconds(6));
 
@@ -156,7 +156,8 @@ public sealed class SyncEngineSafetyTests : IDisposable
     public async Task Failed_game_push_blocks_game_capture_but_not_hotkeys()
     {
         _h.SeedMainSetup();
-        var gw = new FakeLeagueGateway(Alt, AltState());
+        var gw = new FakeLeagueGateway(Main, MainState());
+        gw.State.Game["HUD"]!["GlobalScale"] = 0.9;
         gw.FailingCategories.Add("game");
         await _h.Engine.OnConnectedAsync(gw, default);
         _h.Time.Advance(TimeSpan.FromSeconds(6));
@@ -224,7 +225,7 @@ public sealed class SyncEngineSafetyTests : IDisposable
         gw.State.Game["HUD"]!["GlobalScale"] = 0.9;
         gw.FailingReads.Add("itemsets");
 
-        await _h.Engine.AdoptCurrentAccountAsMainAsync(default);
+        await _h.Engine.MakeMainAsync(default);
 
         var main = _h.Store.LoadMainSetup()!;
         Assert.Equal(0.9, main.GameSettings["HUD"]!["GlobalScale"]!.GetValue<double>());
@@ -384,10 +385,10 @@ public sealed class SyncEngineSafetyTests : IDisposable
         if (accountSpecific)
         {
             var overrides = _h.Store.LoadOverrides();
-            overrides.Set(Alt.Puuid, Alt.RiotId, key, saved);
+            overrides.Set(Main.Puuid, Main.RiotId, key, saved);
             _h.Store.SaveOverrides(overrides);
         }
-        await _h.Engine.OnConnectedAsync(new FakeLeagueGateway(Alt, AltState()), default);
+        await _h.Engine.OnConnectedAsync(new FakeLeagueGateway(Main, MainState()), default);
         _h.Time.Advance(TimeSpan.FromSeconds(6));
         await _h.Engine.HandleLcuEventAsync(Event(InputUri, Obj("""{"GameEvents":{"evtCastSpell1":"[w]","other":"[e]"}}""")), default);
         await _h.Engine.HandleLcuEventAsync(Event(InputUri, new JsonObject { ["GameEvents"] = new JsonObject { ["evtCastSpell1"] = saved } }), default);
@@ -396,7 +397,7 @@ public sealed class SyncEngineSafetyTests : IDisposable
         var input = _h.Store.LoadMainSetup()!.InputSettings["GameEvents"]!;
         Assert.Equal("[q]", input["evtCastSpell1"]!.GetValue<string>());
         Assert.Equal("[e]", input["other"]!.GetValue<string>());
-        if (accountSpecific) Assert.Equal(saved, _h.Store.LoadOverrides().Get(Alt.Puuid, key)!.GetValue<string>());
+        if (accountSpecific) Assert.Equal(saved, _h.Store.LoadOverrides().Get(Main.Puuid, key)!.GetValue<string>());
     }
 
     [Fact]

@@ -1,10 +1,21 @@
+using System.IO;
+using LolConfigSync.Core.Storage;
+
 namespace LolConfigSync.App.Platform;
 
 /// <summary>Keeps one copy of the app running; a second launch asks the first to show its window.</summary>
 public sealed class SingleInstance : IDisposable
 {
-    private const string MutexName = @"Local\LolConfigSync";
-    private const string ShowEventName = @"Local\LolConfigSync.Show";
+    // A sandbox run gets names of its own (per data folder) so it can run beside the installed app.
+    private static readonly string BaseName = AppDataStore.IsSandboxed
+        ? $@"Local\LolConfigSync.Sandbox.{SandboxKey(AppDataStore.DefaultRoot)}"
+        : @"Local\LolConfigSync";
+    private static readonly string MutexName = BaseName;
+    private static readonly string ShowEventName = BaseName + ".Show";
+
+    private static string SandboxKey(string dataDir) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            Path.GetFullPath(dataDir).TrimEnd('\\', '/').ToUpperInvariant())))[..16];
 
     private readonly Mutex _mutex;
     private readonly EventWaitHandle _showEvent;

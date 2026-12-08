@@ -109,6 +109,86 @@
         </Setter>
     </Style>
 
+    <!-- ===== Sync-state pills: glyph + label, colour only reinforces. Text is at least 4.5:1 on its fill. ===== -->
+    <SolidColorBrush x:Key="AmberBrush" Color="#F0B232" />
+    <SolidColorBrush x:Key="AmberDeepBrush" Color="#3A2A0E" />
+    <SolidColorBrush x:Key="AmberEdgeBrush" Color="#8A6418" />
+    <SolidColorBrush x:Key="SlateBrush" Color="#B4BFCC" />
+    <SolidColorBrush x:Key="SlateDeepBrush" Color="#1C2633" />
+    <SolidColorBrush x:Key="SlateEdgeBrush" Color="#4A5A6E" />
+
+    <Style x:Key="PillBase" TargetType="Border">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Padding" Value="8,2,9,3" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="TextElement.FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="TextElement.FontSize" Value="{StaticResource FontSmall}" />
+        <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+    </Style>
+    <Style x:Key="PillMain" TargetType="Border" BasedOn="{StaticResource PillBase}">
+        <Setter Property="Background" Value="{StaticResource GoldDeepBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource GoldDarkBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource GoldBrightBrush}" />
+    </Style>
+    <Style x:Key="PillSynced" TargetType="Border" BasedOn="{StaticResource PillBase}">
+        <Setter Property="Background" Value="{StaticResource TealDeepBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource TealMidBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource TealBrush}" />
+    </Style>
+    <Style x:Key="PillChanged" TargetType="Border" BasedOn="{StaticResource PillBase}">
+        <Setter Property="Background" Value="{StaticResource AmberDeepBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource AmberEdgeBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource AmberBrush}" />
+    </Style>
+    <Style x:Key="PillNotSynced" TargetType="Border" BasedOn="{StaticResource PillBase}">
+        <Setter Property="Background" Value="{StaticResource SlateDeepBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource SlateEdgeBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{StaticResource SlateBrush}" />
+    </Style>
+
+    <!-- "Logged in" tag on an account row -->
+    <Style x:Key="TagText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource TealBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Square icon button (the ⋯ on account rows) -->
+    <Style x:Key="HexIconButton" TargetType="Button">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource TextSoftBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource HexFocusVisual}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Frame" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,3" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Frame" Property="Background" Value="{StaticResource RaisedBrush}" />
+                            <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource GoldDarkBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource GoldBrightBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Frame" Property="Background" Value="{StaticResource AbyssBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ===== Buttons ===== -->
     <Style x:Key="HexButton" TargetType="Button">
         <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
@@ -299,14 +379,22 @@
                     <StackPanel Orientation="Horizontal" Background="Transparent">
                         <Border x:Name="Box" Width="16" Height="16" BorderThickness="1" VerticalAlignment="Center"
                                 BorderBrush="{StaticResource GoldDarkBrush}" Background="{StaticResource AbyssBrush}">
-                            <Path x:Name="Mark" Data="M2.5,8 L6.5,12 L13.5,4" Stroke="{StaticResource TealBrush}" StrokeThickness="2"
-                                  Visibility="Collapsed" />
+                            <Grid>
+                                <Path x:Name="Mark" Data="M2.5,8 L6.5,12 L13.5,4" Stroke="{StaticResource TealBrush}" StrokeThickness="2"
+                                      Visibility="Collapsed" />
+                                <!-- Mixed: some of a group's items are ticked -->
+                                <Rectangle x:Name="Dash" Width="8" Height="2" Fill="{StaticResource TealBrush}" Visibility="Collapsed" />
+                            </Grid>
                         </Border>
                         <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource TealMidBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="{x:Null}">
+                            <Setter TargetName="Dash" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource TealMidBrush}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">

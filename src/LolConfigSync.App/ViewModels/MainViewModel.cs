@@ -35,6 +35,9 @@ public sealed class SectionToggleViewModel(SyncSection section, string title, st
     }
 }
 
+/// <summary>A button in the status card's action row.</summary>
+public sealed record ActionViewModel(string Text, ICommand Command, string ToolTip);
+
 public sealed class MainViewModel : ObservableObject
 {
     private readonly AppHost _host;
@@ -72,17 +75,17 @@ public sealed class MainViewModel : ObservableObject
 
         Action<Exception> onError = e => shell.ShowError(e);
         SyncNowCommand = new RelayCommand(() => _host.Engine.PushMainSetupAsync(CancellationToken.None), () => HasAccount && HasMainSetup, onError);
-        UseThisAccountCommand = new RelayCommand(async () =>
-        {
-            var riotId = _host.Engine.Status.Account?.RiotId;
-            if (!shell.Confirm("Use this account as main?",
-                    $"Your main setup will be replaced with {riotId}'s current settings. Every account you log into after this gets them.",
-                    "Use as main", "Cancel"))
-            {
-                return;
-            }
-            await _host.Engine.AdoptCurrentAccountAsMainAsync(CancellationToken.None);
-        }, () => HasAccount, onError);
+        MakeMainCommand = new RelayCommand(ConfirmMakeMainAsync, () => HasAccount && !IsMainAccount, onError);
+        UpdateMainCommand = new RelayCommand(ReviewAndUpdateMainAsync, () => HasAccount && HasMainSetup && !IsMainAccount, onError);
+        UndoMainUpdateCommand = new RelayCommand(UndoMainUpdateAsync, () => _undoFromPuuid is not null, onError);
+        _undoTimer = new DispatcherTimer(UndoWindow, DispatcherPriority.Normal, (_, _) => HideUndo(), dispatcher);
+        _undoTimer.Stop();
+        _rowActions = new AccountRowActions(
+            MakeMain: _ => ConfirmMakeMainAsync(),
+            RestoreOriginal: ConfirmRestoreOriginalAsync,
+            ShowBackups: row => shell.ShowBackupsFor(row.Puuid),
+            SyncToMain: () => _host.Engine.PushMainSetupAsync(CancellationToken.None),
+            OnError: onError);
         EditCommand = new RelayCommand(() => { shell.ShowEditor(); ReloadSettings(); }, () => HasMainSetup);
         BackupsCommand = new RelayCommand(shell.ShowBackups);
         OpenDataFolderCommand = new RelayCommand(() => shell.OpenFolder(_store.RootDir));
@@ -98,6 +101,7 @@ public sealed class MainViewModel : ObservableObject
         NeverAskAgainCommand = new RelayCommand(DisableAutomaticUpdates, () => HasUpdate && !IsUpdating, onError);
 
         _host.Engine.StatusChanged += _ => _dispatcher.BeginInvoke(Refresh);
+        _host.Engine.AccountsChanged += () => _dispatcher.BeginInvoke(RebuildAccounts);
         _clock = new DispatcherTimer(TimeSpan.FromSeconds(30), DispatcherPriority.Background, (_, _) => Refresh(), dispatcher);
         _clock.Start();
         Refresh();
@@ -108,7 +112,8 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<string> Warnings { get; } = [];
 
     public ICommand SyncNowCommand { get; }
-    public ICommand UseThisAccountCommand { get; }
+    public ICommand MakeMainCommand { get; }
+    public ICommand UpdateMainCommand { get; }
     public ICommand EditCommand { get; }
     public ICommand BackupsCommand { get; }
     public ICommand OpenDataFolderCommand { get; }
@@ -289,8 +294,26 @@ public sealed class MainViewModel : ObservableObject
         _iconLoading = true;
         try
         {
-            var bytes = await _host.GetProfileIconAsync(key.Icon);
-            if (bytes is null || request != _iconRequest) return;
+            var image = await LoadProfileIconAsync(key.Icon);
+            if (image is not null && request == _iconRequest) AccountIcon = image;
+        }
+        finally
+        {
+            if (request == _iconRequest) _iconLoading = false;
+        }
+    }
+
+    private readonly Dictionary<int, ImageSource> _iconCache = [];
+
+    /// <summary>A decoded profile icon, cached once loaded. Null while League can't serve it yet.</summary>
+    private async Task<ImageSource?> LoadProfileIconAsync(int iconId)
+    {
+        if (iconId <= 0) return null;
+        if (_iconCache.TryGetValue(iconId, out var cached)) return cached;
+        try
+        {
+            var bytes = await _host.GetProfileIconAsync(iconId);
+            if (bytes is null) return null;
             using var stream = new MemoryStream(bytes);
             var image = new BitmapImage();
             image.BeginInit();
@@ -299,15 +322,242 @@ public sealed class MainViewModel : ObservableObject
             image.DecodePixelWidth = 96;
             image.EndInit();
             image.Freeze();
-            AccountIcon = image;
+            _iconCache[iconId] = image;
+            return image;
         }
         catch (Exception e) when (e is NotSupportedException or IOException or FileFormatException)
         {
-            FileLog.Error($"Could not decode League profile icon {key.Icon}", e);
+            FileLog.Error($"Could not decode League profile icon {iconId}", e);
+            return null;
         }
-        finally
+    }
+
+    // ---- the logged-in account's sync state and what to do about it ----
+    private string? _statusDetail;
+    private string? _detailPuuid;
+    private string? _staleDetail;
+    private ActionViewModel _primaryAction = null!;
+    private ActionViewModel? _secondaryAction;
+
+    private bool IsMainAccount => _host.Engine.Status.IsMain;
+
+    public bool ShowPill => HasAccount && HasMainSetup;
+    public Pill StatusPill => Pill.For(_host.Engine.Status.AccountState, IsMainAccount);
+
+    /// <summary>A one-off note from the engine, e.g. "Main setup updated from X". Cleared when another account logs in.</summary>
+    public string? StatusDetail => _statusDetail;
+    public bool HasStatusDetail => !string.IsNullOrEmpty(_statusDetail);
+
+    public ActionViewModel PrimaryAction
+    {
+        get => _primaryAction;
+        private set => Set(ref _primaryAction, value);
+    }
+
+    public ActionViewModel? SecondaryAction
+    {
+        get => _secondaryAction;
+        private set
         {
-            if (request == _iconRequest) _iconLoading = false;
+            if (Set(ref _secondaryAction, value)) Raise(nameof(HasSecondaryAction));
+        }
+    }
+
+    public bool HasSecondaryAction => _secondaryAction is not null;
+
+    private void RefreshActions()
+    {
+        var status = _host.Engine.Status;
+        var riotId = status.Account?.RiotId ?? "this account";
+        var syncNow = new ActionViewModel("_Sync now", SyncNowCommand, "Apply your main setup to this account again");
+        if (status.Account is not null && !HasMainSetup)
+        {
+            PrimaryAction = new ActionViewModel("_Make main", MakeMainCommand, $"Use {riotId}'s settings as the setup every account gets");
+            SecondaryAction = null;
+            return;
+        }
+        if (status.Account is null || IsMainAccount)
+        {
+            PrimaryAction = syncNow;
+            SecondaryAction = null;
+            return;
+        }
+        switch (status.AccountState)
+        {
+            case AccountSyncState.Changed:
+                PrimaryAction = new ActionViewModel("_Update main…", UpdateMainCommand,
+                    $"Review what differs and copy {riotId}'s changes into your main setup");
+                SecondaryAction = new ActionViewModel("_Revert to main", SyncNowCommand,
+                    $"Put your main setup back on {riotId}, replacing its changes");
+                break;
+            case AccountSyncState.Synced:
+                PrimaryAction = syncNow;
+                SecondaryAction = null;
+                break;
+            default:
+                PrimaryAction = new ActionViewModel("_Sync to main", SyncNowCommand, $"Apply your main setup to {riotId}");
+                SecondaryAction = null;
+                break;
+        }
+    }
+
+    private void RefreshStatusDetail(SyncStatus status)
+    {
+        // The engine keeps its last note. A note that was already showing for the previous account is no longer
+        // news, but one published together with the new account is. Each note is a new string, so compare references.
+        var puuid = status.Account?.Puuid;
+        if (puuid != _detailPuuid)
+        {
+            _detailPuuid = puuid;
+            _staleDetail = _lastSeenDetail;
+        }
+        _lastSeenDetail = status.Detail;
+        _statusDetail = ReferenceEquals(status.Detail, _staleDetail) ? null : status.Detail;
+    }
+
+    private string? _lastSeenDetail;
+
+    private async Task ConfirmMakeMainAsync()
+    {
+        var riotId = _host.Engine.Status.Account?.RiotId ?? throw new InvalidOperationException("Log into an account first.");
+        var settings = _store.LoadSettings();
+        var previous = settings.MainAccountPuuid != _host.Engine.Status.Account.Puuid ? settings.MainAccountRiotId : null;
+        var body = $"{riotId}'s settings become the main setup.";
+        if (!string.IsNullOrEmpty(previous)) body += $" {previous} will stop syncing until you sync it.";
+        if (!_shell.Confirm($"Make {riotId} your main account?", body, "Make main", "Cancel")) return;
+        await _host.Engine.MakeMainAsync(CancellationToken.None);
+    }
+
+    // ---- update main from the logged-in account, with a short-lived undo ----
+    private static readonly TimeSpan UndoWindow = TimeSpan.FromSeconds(10);
+    private readonly DispatcherTimer _undoTimer;
+    private string? _undoFromPuuid;
+    private DateTimeOffset _undoMainCapturedAt;
+    private string _undoText = "";
+
+    public ICommand UndoMainUpdateCommand { get; }
+
+    /// <summary>"Main updated from Alt#EUW · 12 settings", shown with an Undo link for a few seconds.</summary>
+    public string UndoText
+    {
+        get => _undoText;
+        private set => Set(ref _undoText, value);
+    }
+
+    public bool HasUndo => _undoFromPuuid is not null;
+
+    private async Task ReviewAndUpdateMainAsync()
+    {
+        var preview = await _host.Engine.PreviewMainUpdateAsync(CancellationToken.None);
+        if (preview.Items.Count == 0)
+        {
+            _shell.ShowMessage("Nothing to update", $"{preview.Account.RiotId} already matches your main setup.");
+            return;
+        }
+        if (_shell.ShowReviewChanges(preview) is not { Count: > 0 } picked) return;
+        var written = await _host.Engine.ApplyMainUpdateAsync(preview, picked, CancellationToken.None);
+        ShowUndo(preview.Account, picked.Count, written);
+    }
+
+    private void ShowUndo(LolConfigSync.Core.League.Account from, int count, DateTimeOffset mainCapturedAt)
+    {
+        _undoFromPuuid = from.Puuid;
+        _undoMainCapturedAt = mainCapturedAt;
+        UndoText = $"Main updated from {from.RiotId} · {count} {(count == 1 ? "setting" : "settings")}";
+        Raise(nameof(HasUndo));
+        _undoTimer.Stop();
+        _undoTimer.Start();
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void HideUndo()
+    {
+        _undoTimer.Stop();
+        _undoFromPuuid = null;
+        Raise(nameof(HasUndo));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private async Task UndoMainUpdateAsync()
+    {
+        if (_undoFromPuuid is not { } puuid) return;
+        _undoTimer.Stop(); // don't let the banner vanish while the undo runs
+        try
+        {
+            await _host.Engine.UndoMainUpdateAsync(puuid, _undoMainCapturedAt, CancellationToken.None);
+        }
+        catch
+        {
+            _undoTimer.Start(); // keep the banner, so the user can try again
+            throw;
+        }
+        HideUndo();
+    }
+
+    private async Task ConfirmRestoreOriginalAsync(AccountRowViewModel row)
+    {
+        if (row.OriginalBackupPath is not { } path) return;
+        if (!_shell.Confirm($"Restore {row.RiotId} to its original settings?",
+                $"This replaces {row.RiotId}'s current settings. Your main setup isn't changed.",
+                $"Restore {row.RiotId}", "Keep current"))
+        {
+            return;
+        }
+        await _host.Engine.RestoreBackupAsync(path, CancellationToken.None);
+    }
+
+    // ---- accounts panel ----
+    private readonly AccountRowActions _rowActions;
+    private (string? Puuid, string? Main)? _accountsBuiltFor;
+
+    public ObservableCollection<AccountRowViewModel> Accounts { get; } = [];
+    public bool HasKnownAccounts => Accounts.Count > 0;
+
+    /// <summary>Main first, then the logged-in account, then most recently seen.</summary>
+    private void RebuildAccounts()
+    {
+        var loggedIn = _host.Engine.Status.Account?.Puuid;
+        var main = _store.LoadSettings().MainAccountPuuid;
+        _accountsBuiltFor = (loggedIn, main);
+        var originals = _store.ListBackups().Where(b => b.IsOriginal).GroupBy(b => b.Puuid)
+            .ToDictionary(g => g.Key, g => g.MaxBy(b => b.CreatedAt)!.Path);
+
+        var rows = _store.KnownAccounts()
+            .Select(a => new AccountRowViewModel(a.Puuid, a.Account, a.Puuid == main, a.Puuid == loggedIn,
+                originals.GetValueOrDefault(a.Puuid), _rowActions))
+            .OrderByDescending(r => r.IsMain)
+            .ThenByDescending(r => r.IsLoggedIn)
+            .ThenByDescending(r => r.LastSeen)
+            .ToList();
+
+        Accounts.Clear();
+        foreach (var row in rows)
+        {
+            Accounts.Add(row);
+            _ = LoadRowIconAsync(row);
+        }
+        Raise(nameof(HasKnownAccounts));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private async Task LoadRowIconAsync(AccountRowViewModel row)
+    {
+        var icon = await LoadProfileIconAsync(row.ProfileIconId);
+        if (icon is not null) row.Icon = icon;
+    }
+
+    private void RefreshAccounts()
+    {
+        if (_accountsBuiltFor != (_host.Engine.Status.Account?.Puuid, _store.LoadSettings().MainAccountPuuid))
+        {
+            RebuildAccounts();
+            return;
+        }
+        var now = DateTimeOffset.Now;
+        foreach (var row in Accounts)
+        {
+            row.RefreshDetail(now);
+            if (!row.HasIcon) _ = LoadRowIconAsync(row);
         }
     }
 
@@ -328,6 +578,7 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (!Set(ref _startWithWindows, value)) return;
+            _settings = _store.LoadSettings(); // don't write back a stale copy of the other settings
             _settings.StartWithWindows = value;
             _store.SaveSettings(_settings);
             if (!AppDataStore.IsSandboxed && Environment.ProcessPath is { } exe) StartupRegistration.Apply(value, exe);
@@ -358,6 +609,14 @@ public sealed class MainViewModel : ObservableObject
         Raise(nameof(HasWarnings));
         Raise(nameof(HasAccount));
         Raise(nameof(HasMainSetup));
+
+        RefreshStatusDetail(status);
+        RefreshActions();
+        RefreshAccounts();
+        Raise(nameof(ShowPill));
+        Raise(nameof(StatusPill));
+        Raise(nameof(StatusDetail));
+        Raise(nameof(HasStatusDetail));
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -387,6 +646,12 @@ public interface IAppShell
     void ShowError(Exception e);
     void ShowEditor();
     void ShowBackups();
+
+    /// <summary>The backups window, for one account's backups.</summary>
+    void ShowBackupsFor(string puuid);
+
+    /// <summary>Lets the user pick which differences to copy into main. Null when they cancel.</summary>
+    IReadOnlyCollection<DiffItem>? ShowReviewChanges(MainUpdatePreview preview);
     void OpenFolder(string path);
     void ShowMessage(string title, string message);
     void Notify(string message);

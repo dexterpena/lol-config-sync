@@ -30,7 +30,7 @@ $env:LOLCONFIGSYNC_DATA_DIR = "$env:TEMP\lcs-sandbox"
 dotnet run --project src/LolConfigSync.App
 ```
 
-In sandbox mode the app keeps all data in that folder and never connects to the client. It also never edits League's files, never touches the startup registry entry, and skips the automatic update check.
+In sandbox mode the app keeps all data in that folder and never connects to the client. It also never edits League's files, never touches the startup registry entry, and skips the automatic update check. The single-instance check uses a separate name when sandboxed (one per data folder), so a sandbox copy runs beside your installed app without either one blocking the other.
 
 ## Making changes
 

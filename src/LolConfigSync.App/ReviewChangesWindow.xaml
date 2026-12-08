@@ -1,0 +1,151 @@
+<controls:HexWindow x:Class="LolConfigSync.App.ReviewChangesWindow"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:LolConfigSync.App.Controls"
+                    xmlns:vm="clr-namespace:LolConfigSync.App.ViewModels"
+                    Title="Review changes" Width="660" SizeToContent="Height" MinHeight="300" MaxHeight="720" MinWidth="560"
+                    WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+                    FocusManager.FocusedElement="{Binding ElementName=ApplyButton}">
+    <Window.Resources>
+        <!-- Group header: chevron and name toggle the group open; the checkbox on the right ticks every row -->
+        <Style x:Key="GroupExpander" TargetType="Expander">
+            <Setter Property="IsExpanded" Value="True" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <DockPanel>
+                            <ToggleButton DockPanel.Dock="Top" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Cursor="Hand" FocusVisualStyle="{StaticResource HexFocusVisual}"
+                                          AutomationProperties.Name="{Binding Name}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bar" MinHeight="36" Padding="8,4,10,4" Background="{StaticResource PanelBrush}"
+                                                BorderBrush="{StaticResource GoldDeepBrush}" BorderThickness="0,0,0,1">
+                                            <DockPanel>
+                                                <Path x:Name="Chevron" DockPanel.Dock="Left" Data="M0,0 L4,4 L8,0" Width="8" Height="5"
+                                                      Stroke="{StaticResource GoldBrush}" StrokeThickness="1.6" VerticalAlignment="Center"
+                                                      Margin="2,0,10,0" RenderTransformOrigin="0.5,0.5">
+                                                    <Path.RenderTransform>
+                                                        <RotateTransform Angle="-90" />
+                                                    </Path.RenderTransform>
+                                                </Path>
+                                                <ContentPresenter VerticalAlignment="Center" />
+                                            </DockPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Chevron" Property="RenderTransform">
+                                                    <Setter.Value>
+                                                        <RotateTransform Angle="0" />
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bar" Property="Background" Value="{StaticResource RaisedBrush}" />
+                                                <Setter TargetName="Chevron" Property="Stroke" Value="{StaticResource GoldBrightBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                                <ContentPresenter Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" />
+                            </ToggleButton>
+                            <ContentPresenter x:Name="Body" Visibility="Collapsed" />
+                        </DockPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="Body" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- One difference: the whole row is the checkbox. Old value muted and struck through, an arrow, the new value in gold. -->
+        <DataTemplate x:Key="DiffRowTemplate" DataType="{x:Type vm:DiffRowViewModel}">
+            <CheckBox x:Name="Row" Style="{StaticResource HexCheckBox}" IsChecked="{Binding IsChecked}" MinHeight="32"
+                      Padding="0" Margin="10,0,0,0" HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{Binding AccessibleName}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="210" />
+                        <ColumnDefinition Width="120" />
+                        <ColumnDefinition Width="30" />
+                        <ColumnDefinition Width="150" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Item.Label}" Style="{StaticResource BodyText}" TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Item.Label}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock x:Name="Old" Grid.Column="1" Text="{Binding OldText}" Style="{StaticResource BodyText}"
+                               Foreground="{StaticResource TextMutedBrush}" TextDecorations="Strikethrough" TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding OldText}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Arrow" Grid.Column="2" Text="→" Style="{StaticResource BodyText}"
+                               Foreground="{StaticResource GoldBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <TextBlock x:Name="New" Grid.Column="3" Text="{Binding NewText}" Style="{StaticResource BodyText}"
+                               Foreground="{StaticResource GoldBrush}" FontWeight="SemiBold" TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding NewText}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="Summary" Grid.Column="1" Grid.ColumnSpan="3" Text="{Binding Item.NewText}"
+                               Style="{StaticResource BodyText}" Foreground="{StaticResource GoldBrush}" TextWrapping="Wrap"
+                               VerticalAlignment="Center" Margin="0,6" Visibility="Collapsed" />
+                </Grid>
+            </CheckBox>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsSummary}" Value="True">
+                    <Setter TargetName="Old" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="New" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Summary" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <!-- Unticked rows: the new value loses its gold so it's clear what stays as it is, at full contrast -->
+                <DataTrigger Binding="{Binding IsChecked}" Value="False">
+                    <Setter TargetName="New" Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                    <Setter TargetName="New" Property="FontWeight" Value="Normal" />
+                    <Setter TargetName="Summary" Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </Window.Resources>
+    <Window.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding CancelCommand}" />
+    </Window.InputBindings>
+
+    <DockPanel Margin="28,10,28,22">
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+            <TextBlock Text="{Binding Title}" Style="{StaticResource TitleText}" />
+            <TextBlock Text="{Binding Subtitle}" Style="{StaticResource BodyText}" Foreground="{StaticResource TextSoftBrush}" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,18,0,0">
+            <TextBlock DockPanel.Dock="Left" Style="{StaticResource MutedText}" VerticalAlignment="Center" MaxWidth="250"
+                       Text="Unticked settings stay as they are in your main setup." />
+            <Button x:Name="ApplyButton" DockPanel.Dock="Right" Style="{StaticResource HexPrimaryButton}" Content="{Binding ApplyText}"
+                    Command="{Binding ApplyCommand}" IsDefault="True" MinWidth="170"
+                    AutomationProperties.HelpText="Copies the ticked settings into your main setup" />
+            <Button DockPanel.Dock="Right" Style="{StaticResource HexButton}" Content="Cancel" Command="{Binding CancelCommand}" Margin="0,0,10,0" />
+        </DockPanel>
+
+        <Border Background="{StaticResource AbyssBrush}" BorderBrush="{StaticResource GoldDeepBrush}" BorderThickness="1">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,0,4" Focusable="False">
+                <ItemsControl ItemsSource="{Binding Groups}" Focusable="False" AutomationProperties.Name="Changes">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:DiffGroupViewModel}">
+                            <Expander Style="{StaticResource GroupExpander}">
+                                <Expander.Header>
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Right" Style="{StaticResource HexCheckBox}" IsChecked="{Binding IsChecked}"
+                                                  VerticalAlignment="Center" ToolTip="Tick or untick every change in this group"
+                                                  AutomationProperties.Name="{Binding Name, StringFormat='All {0} changes'}" />
+                                        <TextBlock Text="{Binding Name}" Style="{StaticResource HeadingText}" FontSize="15" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding CountText}" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="8,1,0,0" />
+                                    </DockPanel>
+                                </Expander.Header>
+                                <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource DiffRowTemplate}" Focusable="False"
+                                              Margin="0,4,0,2" AutomationProperties.Name="{Binding Name}" />
+                            </Expander>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+    </DockPanel>
+</controls:HexWindow>

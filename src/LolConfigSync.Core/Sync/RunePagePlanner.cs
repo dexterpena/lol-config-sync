@@ -42,6 +42,12 @@ public static class RunePagePlanner
         return [.. pages.OfType<JsonObject>().Where(p => !IsToolPage(p, list)).Select(p => p.DeepClone())];
     }
 
+    /// <summary>Compares the parts of rune pages we sync, ignoring server ids and timestamps.</summary>
+    public static bool SamePages(JsonArray a, JsonArray b, bool keepCurrentPage = false) =>
+        JsonNode.DeepEquals(
+            new JsonArray([.. Plan(a, [], int.MaxValue, keepCurrentPage: keepCurrentPage).Create]),
+            new JsonArray([.. Plan(b, [], int.MaxValue, keepCurrentPage: keepCurrentPage).Create]));
+
     private static JsonObject Strip(JsonObject page, bool keepCurrentPage)
     {
         var clean = new JsonObject();

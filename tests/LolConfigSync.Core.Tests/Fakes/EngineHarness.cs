@@ -71,8 +71,12 @@ public sealed class EngineHarness : IDisposable
     public void SetSettings(Action<AppSettings> change)
     {
         var settings = Store.LoadSettings();
+        var (puuid, riotId) = (settings.MainAccountPuuid, settings.MainAccountRiotId);
         change(settings);
+        var (newPuuid, newRiotId) = (settings.MainAccountPuuid, settings.MainAccountRiotId);
         Store.SaveSettings(settings);
+        // Tests may pick main directly; the app only does that through the engine.
+        if ((newPuuid, newRiotId) != (puuid, riotId) && newPuuid is not null) Store.SetMainAccount(newPuuid, newRiotId);
     }
 
     public static LcuEvent Event(string uri, JsonNode? data, string type = "Update") => new(uri, type, data);

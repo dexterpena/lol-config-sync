@@ -22,6 +22,10 @@ public sealed class AppSettings
     /// <summary>Rune pages whose names start with these belong to a rune tool: never synced, cleared to free their slot.</summary>
     public List<string> ToolRunePagePrefixes { get; set; } = ["Porofessor", "Poro"];
 
+    /// <summary>The account whose setup is the main setup that every other account is synced to.</summary>
+    public string? MainAccountPuuid { get; set; }
+    public string? MainAccountRiotId { get; set; }
+
     public bool IsEnabled(SyncSection section) => EnabledSections.Contains(section);
     public bool IsExcluded(SettingKey key) => ExcludedKeys.Contains(key.ToString());
 }

@@ -73,6 +73,7 @@ public sealed class AppDataStore(string rootDir)
     private string PreviousMainSetupPath => System.IO.Path.Combine(RootDir, "main-setup.prev.json");
     private string SettingsPath => System.IO.Path.Combine(RootDir, "settings.json");
     private string OverridesPath => System.IO.Path.Combine(RootDir, "account-settings.json");
+    private string AccountsPath => System.IO.Path.Combine(RootDir, "accounts.json");
     private string BackupsDir => System.IO.Path.Combine(RootDir, "backups");
 
     public SetupSnapshot? LoadMainSetup() => TryRead<SetupSnapshot>(MainSetupPath);
@@ -91,9 +92,60 @@ public sealed class AppDataStore(string rootDir)
 
     public void SaveOverrides(AccountOverrides overrides) => WriteAtomic(OverridesPath, overrides);
 
+    /// <summary>Every account the app has seen, with its sync state.</summary>
+    public AccountRegistry LoadAccounts() => TryRead<AccountRegistry>(AccountsPath) ?? new AccountRegistry();
+
+    public void SaveAccounts(AccountRegistry registry) => WriteAtomic(AccountsPath, registry);
+
+    /// <summary>
+    /// The registry merged with accounts that only appear in backups (state <see cref="AccountSyncState.NeverSynced"/>,
+    /// last seen when their newest backup was made).
+    /// </summary>
+    public IReadOnlyList<(string Puuid, KnownAccount Account)> KnownAccounts()
+    {
+        var registry = LoadAccounts();
+        var result = registry.Accounts.Select(a => (a.Key, a.Value)).ToList();
+        foreach (var newest in ListBackups().Where(b => !registry.Accounts.ContainsKey(b.Puuid)).GroupBy(b => b.Puuid))
+        {
+            var latest = newest.MaxBy(b => b.CreatedAt)!;
+            result.Add((newest.Key, new KnownAccount { RiotId = latest.RiotId, LastSeen = latest.CreatedAt }));
+        }
+        return result;
+    }
+
+    /// <summary>Migration: with no main account chosen yet, the account the main setup was captured from becomes main.</summary>
+    public void EnsureMainAccount()
+    {
+        var settings = LoadSettings();
+        if (!string.IsNullOrEmpty(settings.MainAccountPuuid)) return;
+        if (LoadMainSetup() is not { CapturedFromPuuid.Length: > 0 } setup) return;
+        SetMainAccount(setup.CapturedFromPuuid, setup.CapturedFromRiotId);
+    }
+
     public AppSettings LoadSettings() => TryRead<AppSettings>(SettingsPath) ?? new AppSettings();
 
-    public void SaveSettings(AppSettings settings) => WriteAtomic(SettingsPath, settings);
+    /// <summary>
+    /// Saves app settings. The main account identity is owned by the engine: the stored
+    /// <see cref="AppSettings.MainAccountPuuid"/> and <see cref="AppSettings.MainAccountRiotId"/> are kept,
+    /// whatever the caller passed, so a stale copy can never change or clear main (the caller's copy is refreshed
+    /// with the stored identity). Use <see cref="SetMainAccount"/> to change main.
+    /// </summary>
+    public void SaveSettings(AppSettings settings)
+    {
+        var stored = LoadSettings();
+        settings.MainAccountPuuid = stored.MainAccountPuuid;
+        settings.MainAccountRiotId = stored.MainAccountRiotId;
+        WriteAtomic(SettingsPath, settings);
+    }
+
+    /// <summary>Makes <paramref name="puuid"/> the main account (the only way main's identity changes).</summary>
+    public void SetMainAccount(string puuid, string? riotId)
+    {
+        var settings = LoadSettings();
+        settings.MainAccountPuuid = puuid;
+        settings.MainAccountRiotId = riotId;
+        WriteAtomic(SettingsPath, settings);
+    }
 
     /// <summary>
     /// Saves a backup named after <see cref="SetupSnapshot.CapturedAt"/> and prunes old ones for that account.

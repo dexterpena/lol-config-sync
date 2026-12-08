@@ -8,6 +8,8 @@ public partial class BackupsWindow : HexWindow
     public BackupsWindow(Func<Action, BackupsViewModel> createViewModel)
     {
         InitializeComponent();
-        DataContext = createViewModel(Close);
+        var viewModel = createViewModel(Close);
+        DataContext = viewModel;
+        Title = viewModel.Heading;
     }
 }

@@ -35,6 +35,22 @@ public partial class MainWindow : HexWindow
         base.OnClosing(e);
     }
 
+    /// <summary>Opens an account row's ⋯ menu under its button, by click or keyboard.</summary>
+    private void OnMoreActionsClick(object sender, System.Windows.RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { ContextMenu: { } menu } button) return;
+        menu.DataContext = button.DataContext;
+        menu.PlacementTarget = button;
+        // Right-aligned under the button, so the menu stays inside the window.
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Custom;
+        menu.CustomPopupPlacementCallback = (popup, target, _) =>
+        [
+            new(new System.Windows.Point(target.Width - popup.Width, target.Height),
+                System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal),
+        ];
+        menu.IsOpen = true;
+    }
+
     private void UpdatePulse()
     {
         _pulse ??= (Storyboard)FindResource("PulseStoryboard");

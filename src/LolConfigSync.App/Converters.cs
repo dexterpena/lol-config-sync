@@ -14,6 +14,16 @@ public sealed class StringToBoolConverter : IValueConverter
         value is true ? "true" : "false";
 }
 
+/// <summary>Looks up a theme style by its resource key, e.g. a pill's "PillSynced".</summary>
+public sealed class StyleKeyConverter : IValueConverter
+{
+    public object? Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is string key ? Application.Current.TryFindResource(key) as Style : null;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>Visible when the bound value is false.</summary>
 public sealed class InverseBoolToVisibilityConverter : IValueConverter
 {

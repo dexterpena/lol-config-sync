@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 The release workflow uses each version's section below as that release's notes on GitHub.
 
+## [Unreleased]
+
+- Pick a **main account**. It stays main until you choose **Make main** on another account. Existing setups keep their current account as main.
+- Changes you make in-game on any other account no longer flow into your main setup. The account shows **Differs from main** instead, and main stays as it is.
+- **Update main…** shows exactly which settings would change in main, with a checkbox for each, before anything is saved. A 10 second **Undo** puts the previous main setup back.
+- New **Accounts** list in the main window with every account you've used and its state: **Main account**, **In sync with main**, **Differs from main**, **Not synced** or **Never synced**. Each account has a **⋯** menu with **Sync to main**, **Make main**, **Restore original…** and **Backups…**.
+- Restoring a backup or an account's original settings only affects that account. It then shows **Not synced** and keeps those settings across logins until you press **Sync to main**.
+- **Backups…** on an account opens only that account's backups.
+- The **What syncs** toggles now decide everything: what is applied, what counts as **Differs from main**, and what appears in **Update main…**.
+- Sandbox mode can run next to the installed app.
+- New data file `accounts.json` remembers each account's state.
+
 ## [1.1.0] - 2026-11-29
 
 - Opening the app or reopening it from the tray checks for an update. Choose **Never ask again** in the update notice to switch to manual checks.
