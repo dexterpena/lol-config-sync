@@ -73,6 +73,7 @@ public sealed class AppDataStore(string rootDir)
     private string PreviousMainSetupPath => System.IO.Path.Combine(RootDir, "main-setup.prev.json");
     private string SettingsPath => System.IO.Path.Combine(RootDir, "settings.json");
     private string OverridesPath => System.IO.Path.Combine(RootDir, "account-settings.json");
+    private string AccountsPath => System.IO.Path.Combine(RootDir, "accounts.json");
     private string BackupsDir => System.IO.Path.Combine(RootDir, "backups");
 
     public SetupSnapshot? LoadMainSetup() => TryRead<SetupSnapshot>(MainSetupPath);
@@ -90,6 +91,38 @@ public sealed class AppDataStore(string rootDir)
     public AccountOverrides LoadOverrides() => TryRead<AccountOverrides>(OverridesPath) ?? new AccountOverrides();
 
     public void SaveOverrides(AccountOverrides overrides) => WriteAtomic(OverridesPath, overrides);
+
+    /// <summary>Every account the app has seen, with its sync state.</summary>
+    public AccountRegistry LoadAccounts() => TryRead<AccountRegistry>(AccountsPath) ?? new AccountRegistry();
+
+    public void SaveAccounts(AccountRegistry registry) => WriteAtomic(AccountsPath, registry);
+
+    /// <summary>
+    /// The registry merged with accounts that only appear in backups (state <see cref="AccountSyncState.NeverSynced"/>,
+    /// last seen when their newest backup was made).
+    /// </summary>
+    public IReadOnlyList<(string Puuid, KnownAccount Account)> KnownAccounts()
+    {
+        var registry = LoadAccounts();
+        var result = registry.Accounts.Select(a => (a.Key, a.Value)).ToList();
+        foreach (var newest in ListBackups().Where(b => !registry.Accounts.ContainsKey(b.Puuid)).GroupBy(b => b.Puuid))
+        {
+            var latest = newest.MaxBy(b => b.CreatedAt)!;
+            result.Add((newest.Key, new KnownAccount { RiotId = latest.RiotId, LastSeen = latest.CreatedAt }));
+        }
+        return result;
+    }
+
+    /// <summary>Migration: with no main account chosen yet, the account the main setup was captured from becomes main.</summary>
+    public void EnsureMainAccount()
+    {
+        var settings = LoadSettings();
+        if (!string.IsNullOrEmpty(settings.MainAccountPuuid)) return;
+        if (LoadMainSetup() is not { CapturedFromPuuid.Length: > 0 } setup) return;
+        settings.MainAccountPuuid = setup.CapturedFromPuuid;
+        settings.MainAccountRiotId = setup.CapturedFromRiotId;
+        SaveSettings(settings);
+    }
 
     public AppSettings LoadSettings() => TryRead<AppSettings>(SettingsPath) ?? new AppSettings();
 
