@@ -23,3 +23,7 @@ trademarks or registered trademarks of Riot Games, Inc.
 
 The app uses the League client's local interface (the "LCU API") on your own computer. It does not read or modify
 the game process, and it uses no Riot artwork or fonts. The color palette is inspired by the League client.
+
+## Fonts
+
+The app includes [Cinzel](https://github.com/NDISCOVER/Cinzel-Font) (Copyright 2020 The Cinzel Project Authors) and [Inter](https://github.com/rsms/inter) (Copyright 2020 The Inter Project Authors). Both are licensed under the SIL Open Font License 1.1. The license texts are in `src/LolConfigSync.App/Assets/Fonts/`.

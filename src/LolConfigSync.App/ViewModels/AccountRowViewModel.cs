@@ -109,6 +109,10 @@ public sealed class AccountRowViewModel : ObservableObject
         : IsLoggedIn ? $"Apply your main setup to {RiotId}"
         : $"Log into {RiotId} to sync it";
 
+    /// <summary>Whether the Accounts search box should show this row: blank matches all, otherwise any part of the Riot ID, ignoring case.</summary>
+    public bool Matches(string? query) =>
+        string.IsNullOrWhiteSpace(query) || RiotId.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
+
     public void RefreshDetail(DateTimeOffset now) =>
         Detail = _account.State == AccountSyncState.Synced && _account.LastSyncedAt is { } synced && !IsMain
             ? $"Synced {StatusText.Ago(now - synced)}"
