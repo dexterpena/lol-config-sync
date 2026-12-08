@@ -789,6 +789,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         ClearPending();
         if (gateway is null) return;
 
+        // A full read is intentional: a revert, or a change from an earlier flush, only shows in what the account has now.
         var (current, unreadable, warnings) = await CaptureAsync(gateway, account, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var lastSync = ownChanged ? time.GetUtcNow() : (DateTimeOffset?)null;
@@ -817,11 +818,35 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             current.RunePages = MergeCapturedPages(RunePagePlanner.WithoutToolPages(current.RunePages, settings.ToolRunePagePrefixes), main.RunePages);
         }
 
+        if (!unreadable.Contains(SnapshotPart.Client)) IgnoreUnsyncedClientCategories(current, main);
+
         var state = MainDiff.HasDrift(main, current, settings, store.LoadOverrides(), account.Puuid)
             ? AccountSyncState.Changed
             : AccountSyncState.Synced;
         if (state != _accountState) SetAccountState(account, state);
         SetStatus(_status.State, account, lastSync: lastSync, warnings: warnings.Count > 0 ? warnings : null);
+    }
+
+    /// <summary>
+    /// Client categories the push doesn't sync to this account are not differences: ones main has no value for, ones
+    /// skipped (e.g. a different preference format), and ones that already hold all of main's keys plus extra fields.
+    /// They take main's value in <paramref name="current"/>.
+    /// </summary>
+    private void IgnoreUnsyncedClientCategories(SetupSnapshot current, SetupSnapshot main)
+    {
+        foreach (var category in SectionMap.ClientSettingsCategories)
+        {
+            if (main.ClientSettings[category] is not JsonObject wanted)
+            {
+                current.ClientSettings.Remove(category);
+                continue;
+            }
+            var has = current.ClientSettings[category] as JsonObject;
+            var covered = has?["data"] is JsonObject existing && wanted["data"] is JsonObject desired &&
+                desired.All(pair => existing.TryGetPropertyValue(pair.Key, out var v) && JsonNode.DeepEquals(pair.Value, v));
+            if (!_capturableClientCategories.Contains(category) || covered)
+                current.ClientSettings[category] = wanted.DeepClone();
+        }
     }
 
     /// <summary>Saves changes to the account's own values; returns whether there were any.</summary>

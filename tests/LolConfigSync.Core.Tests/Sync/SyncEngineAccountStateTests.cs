@@ -214,6 +214,23 @@ public sealed class SyncEngineAccountStateTests : IDisposable
     }
 
     [Fact]
+    public async Task Client_categories_the_push_does_not_sync_are_not_drift()
+    {
+        const string party = "lol-parties-game-select";
+        _h.SeedMainSetup(s => s.ClientSettings[party] = Obj("""{"data":{"seen":true},"schemaVersion":1}"""));
+        var state = AltState();
+        state.Client[party] = Obj("""{"data":{"seen":false},"schemaVersion":2}"""); // different format: skipped
+        state.Client["lol-tft"] = Obj("""{"data":{"x":1},"schemaVersion":1}""");     // main has no value
+        var gw = await LoggedInAsync(Alt, state);
+
+        await ChangeScaleAsync(gw, 0.9);
+        Assert.Equal(AccountSyncState.Changed, RegistryState(Alt));
+        await ChangeScaleAsync(gw, 0.5);
+
+        Assert.Equal(AccountSyncState.Synced, RegistryState(Alt));
+    }
+
+    [Fact]
     public async Task State_is_kept_when_neither_game_settings_nor_hotkeys_can_be_read()
     {
         _h.SeedMainSetup();
