@@ -28,6 +28,19 @@ public static class GameCfgFile
         return result;
     }
 
+    /// <summary>Reads every key as a string, shaped <c>{section: {key: value}}</c>.</summary>
+    public static JsonObject ReadAll(string path)
+    {
+        var result = new JsonObject();
+        foreach (var (section, values) in Parse(File.ReadAllLines(path)))
+        {
+            var found = new JsonObject();
+            foreach (var (name, value) in values) found[name] = value;
+            if (found.Count > 0) result[section] = found;
+        }
+        return result;
+    }
+
     /// <summary>Sets each <c>{section: {key: value}}</c>: replaces existing lines, appends missing keys/sections.</summary>
     public static void WriteKeys(string path, JsonObject values)
     {

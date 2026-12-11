@@ -36,6 +36,25 @@ public sealed class SyncEnginePushTests : IDisposable
     }
 
     [Fact]
+    public async Task Settings_the_client_api_leaves_out_and_client_preferences_reach_the_account()
+    {
+        _h.SeedMainSetup(s =>
+        {
+            s.GameSettings["Accessibility"] = Obj("""{"ColorGamma":"0.6000"}""");
+            s.ClientSettings["local:lol-audio"] = Obj("""{"data":{"musicEnabled":false},"schemaVersion":5}""");
+            s.ClientSettings["lol-chat"] = Obj("""{"data":{"chatFilterDisabled":true},"schemaVersion":1}""");
+        });
+        var gw = AltGateway();
+
+        await _h.Engine.OnConnectedAsync(gw, default);
+
+        Assert.Equal("0.6000", gw.State.Game["Accessibility"]!["ColorGamma"]!.GetValue<string>());
+        Assert.False(gw.State.Client["local:lol-audio"]["data"]!["musicEnabled"]!.GetValue<bool>());
+        Assert.True(gw.State.Client["lol-chat"]["data"]!["chatFilterDisabled"]!.GetValue<bool>());
+        Assert.Empty(_h.Engine.Status.Warnings);
+    }
+
+    [Fact]
     public async Task Fresh_account_on_older_schema_still_receives_saved_preferences()
     {
         const string category = "lol-general";

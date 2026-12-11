@@ -20,7 +20,7 @@ LoL Config Sync works with the client instead of against it. You pick one **main
 - **A main account you control:** the main account stays main until you change it. Changes you make on your main account are saved to the main setup, so your other accounts get them too.
 - **Other accounts don't change main:** if you change a setting on another account, main stays as it is. The account shows **Differs from main**, and you decide whether to use **Update main…**, which lists exactly what would change before anything is saved. You get a short **Undo** afterwards.
 - **See every account at a glance:** the Accounts list shows each account you've used and whether it's the main account, in sync, differs, not synced or not synced yet.
-- **Everything that matters:** hotkeys, interface, game and camera settings, sound, rune pages, item sets, client preferences (champ select, party, notifications) and graphics.
+- **Everything that matters:** hotkeys, interface, game and camera settings, sound, rune pages, item sets, client preferences (window size, music, chat filter, champ select, party, notifications), voice chat, color filters and graphics.
 - **You choose what syncs:** a toggle per group, plus "don't sync" on any single setting.
 - **Per-account values:** give one account its own value for any setting (say, different keybinds on a smurf). It's applied on top of the main setup.
 - **Porofessor-friendly:** one rune page slot always stays free for Porofessor, and its pages never spread to your other accounts.
@@ -79,10 +79,10 @@ Use the toggles in the main window to choose:
 | Hotkeys | Abilities, items, camera and quick-cast keys |
 | Interface | HUD and minimap size, chat, health bars |
 | Game | Camera, mouse speed, targeting, cursor |
-| Sound | Volume levels |
+| Sound | Volume levels, voice chat and microphone settings |
 | Rune pages | Your own rune pages (one slot always left free for Porofessor) |
 | Item sets | Custom item sets |
-| Client settings | Champ select, party and notification preferences |
+| Client settings | The client's window size and music, chat filter, champ select, party and notification preferences |
 | Graphics | Resolution, window mode and quality. These are per-PC, not per-account, so this just keeps them pinned. |
 
 ### Editing settings

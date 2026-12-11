@@ -55,6 +55,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     private readonly Dictionary<SettingKey, JsonNode?> _pendingValues = [];
     private readonly Dictionary<SettingKey, JsonNode?> _pendingOwn = [];
     private readonly HashSet<string> _pendingClient = [];
+    private bool _pendingFullRead;
     private bool _pendingRunes;
     private bool _pendingItemSets;
     private ITimer? _flushTimer;
@@ -146,9 +147,11 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
                 break;
             case LeagueGateway.GameSettings:
                 QueueValues(SettingsKind.Game, e.Data);
+                QueueFullRead();
                 break;
             case LeagueGateway.InputSettings:
                 QueueValues(SettingsKind.Input, e.Data);
+                QueueFullRead();
                 break;
             case LeagueGateway.RunePages:
                 QueueFlag(SyncSection.RunePages, () => _pendingRunes = true);
@@ -156,8 +159,11 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             case var uri when uri.StartsWith(LeagueGateway.ItemSetsPrefix, StringComparison.Ordinal):
                 QueueFlag(SyncSection.ItemSets, () => _pendingItemSets = true);
                 break;
-            case var uri when uri.StartsWith(LeagueGateway.ClientSettingsPrefix, StringComparison.Ordinal):
-                var category = uri[LeagueGateway.ClientSettingsPrefix.Length..];
+            case var uri when uri.StartsWith(LeagueGateway.ClientSettingsPrefix, StringComparison.Ordinal)
+                              || uri.StartsWith(LeagueGateway.LocalSettingsPrefix, StringComparison.Ordinal):
+                var category = uri.StartsWith(LeagueGateway.LocalSettingsPrefix, StringComparison.Ordinal)
+                    ? SectionMap.LocalPrefix + uri[LeagueGateway.LocalSettingsPrefix.Length..]
+                    : uri[LeagueGateway.ClientSettingsPrefix.Length..];
                 if (_capturableClientCategories.Contains(category))
                 {
                     QueueFlag(SyncSection.ClientSettings, () => _pendingClient.Add(category));
@@ -684,6 +690,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
         ct.ThrowIfCancellationRequested(); // the client went away mid-push: don't report success
         MarkPushed(account, pushed, capturableClientCategories, shortfallCapacity);
+        if (!restoring && IsMainAccount(account)) await RefreshMainFromAccountAsync(gateway, account, warnings, ct).ConfigureAwait(false);
         if (restoring) SetAccountState(account, AccountSyncState.OwnSettings);
         else SetAccountState(account, AccountSyncState.Synced, time.GetUtcNow());
         SetStatus(SyncState.Synced, account, lastSync: time.GetUtcNow(), warnings: warnings);
@@ -799,6 +806,17 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         if (queued) ScheduleFlush();
     }
 
+    /// <summary>
+    /// A save in League changed settings the change events may not describe (the client's API leaves some keys out),
+    /// so the flush reads everything again.
+    /// </summary>
+    private void QueueFullRead()
+    {
+        if (!CaptureOpen) return;
+        _pendingFullRead = true;
+        ScheduleFlush();
+    }
+
     private void QueueFlag(SyncSection section, Action mark)
     {
         if (!CaptureOpen || !_pushedSections.Contains(section) || !store.LoadSettings().IsEnabled(section)) return;
@@ -823,6 +841,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         _pendingValues.Clear();
         _pendingOwn.Clear();
         _pendingClient.Clear();
+        _pendingFullRead = false;
         _pendingRunes = false;
         _pendingItemSets = false;
         _flushTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -847,6 +866,22 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     private async Task FlushToMainAsync(ILeagueGateway? gateway, Account account, SetupSnapshot main, CancellationToken ct)
     {
         var changed = false;
+        var warnings = new List<string>();
+        if (_pendingFullRead && gateway is not null)
+        {
+            // Older reads first: change events, applied below, can be newer.
+            foreach (var (kind, label, read) in new (SettingsKind, string, Func<Task<JsonObject>>)[]
+            {
+                (SettingsKind.Game, "Saving game settings", () => gateway.GetGameSettingsAsync(ct)),
+                (SettingsKind.Input, "Saving hotkeys", () => gateway.GetInputSettingsAsync(ct)),
+            })
+            {
+                await TryAsync(label, warnings, async () =>
+                {
+                    if (MergeFullRead(main, kind, await read().ConfigureAwait(false), account)) changed = true;
+                }).ConfigureAwait(false);
+            }
+        }
         foreach (var (key, value) in _pendingValues)
         {
             var target = main.Settings(key.Kind);
@@ -861,7 +896,6 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
         var ownChanged = SavePendingOwnValues(account);
 
-        var warnings = new List<string>();
         if (gateway is not null)
         {
             if (_pendingRunes)
@@ -911,6 +945,64 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
                 warnings: warnings.Count > 0 ? warnings : null);
         }
         if (changed) await OnMainChangedAsync(account.RiotId, account.Puuid, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// After main's account is synced with main, adds what main doesn't have yet but the account does (settings the
+    /// client's API only started returning, client preferences never saved). This is how an older main setup picks up new kinds of settings.
+    /// </summary>
+    private async Task RefreshMainFromAccountAsync(ILeagueGateway gateway, Account account, List<string> warnings, CancellationToken ct)
+    {
+        if (store.LoadMainSetup() is not { } main) return;
+        var changed = false;
+        await TryAsync("Reading game settings", warnings, async () =>
+            changed |= MergeFullRead(main, SettingsKind.Game, await gateway.GetGameSettingsAsync(ct).ConfigureAwait(false), account)).ConfigureAwait(false);
+        await TryAsync("Reading hotkeys", warnings, async () =>
+            changed |= MergeFullRead(main, SettingsKind.Input, await gateway.GetInputSettingsAsync(ct).ConfigureAwait(false), account)).ConfigureAwait(false);
+        if (_pushedSections.Contains(SyncSection.ClientSettings) && store.LoadSettings().IsEnabled(SyncSection.ClientSettings))
+        {
+            foreach (var category in _capturableClientCategories.Where(c => main.ClientSettings[c] is not JsonObject))
+            {
+                await TryAsync($"Reading client settings ({category})", warnings, async () =>
+                {
+                    if (await gateway.GetClientSettingAsync(category, ct).ConfigureAwait(false) is not { } value) return;
+                    main.ClientSettings[category] = value;
+                    changed = true;
+                }).ConfigureAwait(false);
+            }
+        }
+        if (!changed) return;
+        main.CapturedAt = time.GetUtcNow();
+        store.SaveMainSetup(main);
+    }
+
+    /// <summary>Copies what main's account has now into <paramref name="main"/> for synced sections and keys; returns whether anything changed.</summary>
+    private bool MergeFullRead(SetupSnapshot main, SettingsKind kind, JsonObject full, Account account)
+    {
+        var settings = store.LoadSettings();
+        var overrides = store.LoadOverrides();
+        var changed = false;
+        foreach (var (section, node) in full)
+        {
+            if (node is not JsonObject values) continue;
+            var group = SectionMap.SectionFor(kind, section);
+            if (!_pushedSections.Contains(group) || !settings.IsEnabled(group)) continue;
+            var target = main.Settings(kind);
+            foreach (var (name, value) in values)
+            {
+                var key = new SettingKey(kind, section, name);
+                if (settings.IsExcluded(key) || overrides.Has(account.Puuid, key)) continue;
+                if (target[section] is JsonObject saved && saved.ContainsKey(name) && JsonNode.DeepEquals(saved[name], value)) continue;
+                if (target[section] is not JsonObject destination)
+                {
+                    destination = [];
+                    target[section] = destination;
+                }
+                destination[name] = value?.DeepClone();
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     /// <summary>

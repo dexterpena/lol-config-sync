@@ -18,6 +18,7 @@ public sealed class AppHost : IAsyncDisposable
         LeagueGateway.RunePages,
         LeagueGateway.ItemSetsPrefix,
         LeagueGateway.ClientSettingsPrefix,
+        LeagueGateway.LocalSettingsPrefix,
     ];
 
     private readonly AppDataStore _store;
@@ -65,7 +66,7 @@ public sealed class AppHost : IAsyncDisposable
             await CloseConnectionAsync().ConfigureAwait(false);
 
             var http = new LcuHttpClient(lockfile);
-            var gateway = new LeagueGateway(http);
+            var gateway = new LeagueGateway(http, Path.Combine(InstallDir, "Config"));
             try
             {
                 await gateway.GetGameflowPhaseAsync(_cts.Token).ConfigureAwait(false); // probe: stale lockfiles fail here

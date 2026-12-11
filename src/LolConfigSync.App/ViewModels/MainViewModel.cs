@@ -63,13 +63,13 @@ public sealed class MainViewModel : ObservableObject
             Toggle(SyncSection.Hotkeys, "Hotkeys", "Abilities, items, camera and quick-cast keys"),
             Toggle(SyncSection.Interface, "Interface", "HUD and minimap size, chat, health bars"),
             Toggle(SyncSection.Game, "Game", "Camera, mouse speed, targeting, cursor"),
-            Toggle(SyncSection.Sound, "Sound", "Volume levels for music, effects and voice"),
+            Toggle(SyncSection.Sound, "Sound", "Volume levels, voice chat and microphone settings"),
         ];
         ExtraSections =
         [
             Toggle(SyncSection.RunePages, "Rune pages", "Your own pages. One slot always stays free for Porofessor"),
             Toggle(SyncSection.ItemSets, "Item sets", "Custom item sets"),
-            Toggle(SyncSection.ClientSettings, "Client settings", "Champ select, party and notification preferences"),
+            Toggle(SyncSection.ClientSettings, "Client settings", "Client size and music, chat filter, champ select, party and notifications"),
             Toggle(SyncSection.Video, "Graphics", "Resolution, window mode and quality on this PC"),
         ];
 

@@ -13,7 +13,14 @@ public enum SnapshotPart { Game, Input, Video, Runes, ItemSets, Client }
 public sealed class SetupSnapshot
 {
     public JsonObject GameSettings { get; set; } = [];
-    public JsonObject InputSettings { get; set; } = [];
+    private JsonObject _inputSettings = [];
+
+    /// <summary>Hotkeys. Empty values are stored as <c>[&lt;Unbound&gt;]</c>, which is how League keeps them.</summary>
+    public JsonObject InputSettings
+    {
+        get => _inputSettings;
+        set => _inputSettings = InputNormalizer.Normalize(value);
+    }
     public JsonObject VideoSettings { get; set; } = [];
     public JsonArray RunePages { get; set; } = [];
     public JsonArray ItemSets { get; set; } = [];

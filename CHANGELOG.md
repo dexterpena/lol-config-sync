@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 The release workflow uses each version's section below as that release's notes on GitHub.
 
+## [1.3.0] - 2026-12-11
+
+- Syncs more of your client: **color filters** and other game settings the League client hides from other apps, **voice chat** settings (including mic sensitivity and activation), the **client window size**, **client music**, the **chat filter** and **close client during game**. Settings tied to this PC, like your chosen microphone, are left alone.
+- Fixed the repeated "League didn't keep some Hotkeys settings" warning after a sync. League reports an unbound hotkey two ways and the app now treats them as the same.
+- An existing main setup picks up the new settings the next time you log into your main account.
+
 ## [1.2.1] - 2026-12-07
 
 - The main window is now landscape: your account and the **Accounts** list on the left, **What syncs** and the app's tools on the right. You can resize it.

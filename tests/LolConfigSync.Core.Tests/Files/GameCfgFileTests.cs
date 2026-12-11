@@ -19,6 +19,14 @@ public sealed class GameCfgFileTests : IDisposable
     }
 
     [Fact]
+    public void Reads_every_key_as_text()
+    {
+        var all = GameCfgFile.ReadAll(_path);
+
+        Assert.Equal("""{"General":{"WindowMode":"2","CursorScale":"0.5"},"Performance":{"ShadowQuality":"4"},"HUD":{"GlobalScale":"0.3"}}""", all.ToJsonString());
+    }
+
+    [Fact]
     public void Reads_only_requested_keys()
     {
         var values = GameCfgFile.ReadKeys(_path, SectionMap.VideoKeys);

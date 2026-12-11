@@ -1,11 +1,14 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LolConfigSync.Core.Lcu;
+using LolConfigSync.Core.Model;
+using LolConfigSync.Core.Sync;
 
 namespace LolConfigSync.Core.League;
 
 /// <summary><see cref="ILeagueGateway"/> over the LCU REST API.</summary>
-public sealed class LeagueGateway(ILcuClient lcu) : ILeagueGateway
+/// <param name="configDir">League's Config folder. When given, game and hotkey settings also include the keys the API leaves out.</param>
+public sealed class LeagueGateway(ILcuClient lcu, string? configDir = null) : ILeagueGateway
 {
     public const string CurrentSummoner = "/lol-summoner/v1/current-summoner";
     public const string GameflowPhase = "/lol-gameflow/v1/gameflow-phase";
@@ -17,6 +20,7 @@ public sealed class LeagueGateway(ILcuClient lcu) : ILeagueGateway
     public const string RuneInventory = "/lol-perks/v1/inventory";
     public const string ItemSetsPrefix = "/lol-item-sets/v1/item-sets/";
     public const string ClientSettingsPrefix = "/lol-settings/v2/account/LCUPreferences/";
+    public const string LocalSettingsPrefix = "/lol-settings/v2/local/";
 
     public async Task<Account?> GetCurrentAccountAsync(CancellationToken ct = default) =>
         ToAccount(await GetOrNullAsync(CurrentSummoner, ct).ConfigureAwait(false));
@@ -58,9 +62,11 @@ public sealed class LeagueGateway(ILcuClient lcu) : ILeagueGateway
         (await GetOrNullAsync(GameSettingsReady, ct).ConfigureAwait(false)) is not { } node
         || node.GetValueKind() != System.Text.Json.JsonValueKind.False;
 
-    public Task<JsonObject> GetGameSettingsAsync(CancellationToken ct = default) => GetObjectAsync(GameSettings, ct);
+    public async Task<JsonObject> GetGameSettingsAsync(CancellationToken ct = default) =>
+        ConfigExtras.Overlay(await GetObjectAsync(GameSettings, ct).ConfigureAwait(false), ConfigFile("game.cfg"));
     public Task PatchGameSettingsAsync(JsonObject settings, CancellationToken ct = default) => lcu.SendAsync(HttpMethod.Patch, GameSettings, settings, ct);
-    public Task<JsonObject> GetInputSettingsAsync(CancellationToken ct = default) => GetObjectAsync(InputSettings, ct);
+    public async Task<JsonObject> GetInputSettingsAsync(CancellationToken ct = default) =>
+        InputNormalizer.Normalize(ConfigExtras.Overlay(await GetObjectAsync(InputSettings, ct).ConfigureAwait(false), ConfigFile("input.ini")));
     public Task PatchInputSettingsAsync(JsonObject settings, CancellationToken ct = default) => lcu.SendAsync(HttpMethod.Patch, InputSettings, settings, ct);
     public Task SaveGameSettingsAsync(CancellationToken ct = default) => lcu.SendAsync(HttpMethod.Post, SaveSettings, null, ct);
 
@@ -93,11 +99,49 @@ public sealed class LeagueGateway(ILcuClient lcu) : ILeagueGateway
             ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         }, ct);
 
-    public async Task<JsonObject?> GetClientSettingAsync(string category, CancellationToken ct = default) =>
-        await GetOrNullAsync(ClientSettingsPrefix + category, ct).ConfigureAwait(false) as JsonObject;
+    public async Task<JsonObject?> GetClientSettingAsync(string category, CancellationToken ct = default)
+    {
+        if (!SectionMap.IsLocalCategory(category)) return await GetOrNullAsync(ClientSettingsPrefix + category, ct).ConfigureAwait(false) as JsonObject;
 
-    public Task PatchClientSettingAsync(string category, JsonObject value, CancellationToken ct = default) =>
-        lcu.SendAsync(HttpMethod.Patch, ClientSettingsPrefix + category, value, ct);
+        // Per-PC preferences: only the keys worth syncing (the rest is tied to this machine).
+        var name = category[SectionMap.LocalPrefix.Length..];
+        if (await GetOrNullAsync(LocalSettingsPrefix + name, ct).ConfigureAwait(false) is not JsonObject full) return null;
+        var data = new JsonObject();
+        if (full["data"] is JsonObject all)
+        {
+            foreach (var key in SectionMap.LocalClientKeys.GetValueOrDefault(name) ?? [])
+            {
+                if (all.TryGetPropertyValue(key, out var value)) data[key] = value?.DeepClone();
+            }
+        }
+        return new JsonObject { ["data"] = data, ["schemaVersion"] = full["schemaVersion"]?.DeepClone() };
+    }
+
+    public async Task PatchClientSettingAsync(string category, JsonObject value, CancellationToken ct = default)
+    {
+        if (!SectionMap.IsLocalCategory(category))
+        {
+            await lcu.SendAsync(HttpMethod.Patch, ClientSettingsPrefix + category, value, ct).ConfigureAwait(false);
+            return;
+        }
+
+        // Keep the machine-specific keys this PC already has: apply only the synced ones on top of the current data.
+        var name = category[SectionMap.LocalPrefix.Length..];
+        var current = await GetOrNullAsync(LocalSettingsPrefix + name, ct).ConfigureAwait(false) as JsonObject;
+        var merged = current?["data"] as JsonObject is { } existing ? (JsonObject)existing.DeepClone() : [];
+        if (value["data"] is JsonObject wanted)
+        {
+            foreach (var key in SectionMap.LocalClientKeys.GetValueOrDefault(name) ?? [])
+            {
+                if (wanted.TryGetPropertyValue(key, out var v)) merged[key] = v?.DeepClone();
+            }
+        }
+        var schemaVersion = current?["schemaVersion"]?.DeepClone() ?? value["schemaVersion"]?.DeepClone();
+        await lcu.SendAsync(HttpMethod.Patch, LocalSettingsPrefix + name,
+            new JsonObject { ["data"] = merged, ["schemaVersion"] = schemaVersion }, ct).ConfigureAwait(false);
+    }
+
+    private string? ConfigFile(string name) => configDir is null ? null : Path.Combine(configDir, name);
 
     private static string ItemSetsPath(Account account) => $"{ItemSetsPrefix}{account.SummonerId}/sets";
 
