@@ -26,6 +26,7 @@ public sealed class FakeLeagueGateway : ILeagueGateway
     public FakeAccountState State { get; private set; } = new();
     public string Phase { get; set; } = "Lobby";
     public bool SettingsReady { get; set; } = true;
+    public bool HasChampionBindingFiles { get; set; } = true;
     public List<string> Calls { get; } = [];
 
     /// <summary>"game", "input", "save", "runes", "runes-create", "itemsets", "client": writes in these categories throw.</summary>

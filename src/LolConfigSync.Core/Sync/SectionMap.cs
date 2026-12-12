@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using LolConfigSync.Core.League;
 using LolConfigSync.Core.Model;
 
 namespace LolConfigSync.Core.Sync;
@@ -34,27 +36,42 @@ public static class SectionMap
         return !(ExtraKeyExclusions.TryGetValue(section, out var excluded) && (excluded.Contains("*") || excluded.Contains(name)));
     }
 
-    /// <summary>
-    /// The client's own per-PC preferences worth syncing, and which keys of each. Machine-specific values (the chosen
-    /// microphone, the detected hardware) are left out.
-    /// </summary>
-    public static IReadOnlyDictionary<string, string[]> LocalClientKeys { get; } = new Dictionary<string, string[]>
+    // League returns some local graphics keys through the game API as well as game.cfg.
+    // Keep a single owner, including for snapshots made before the graphics toggle existed.
+    internal static void SeparateGraphics(JsonObject game, JsonObject? video = null)
     {
-        ["video"] = ["ZoomScale"],
-        ["lol-audio"] = ["musicEnabled"],
-        ["lol-premade-voice"] = ["inputVolume", "vadSensitivity"],
-        ["lol-user-experience"] = ["closeLeagueClientDuringGame"],
-    };
+        foreach (var (section, names) in VideoKeys)
+        {
+            if (game[section] is not JsonObject values) continue;
+            foreach (var name in names)
+            {
+                if (!values.TryGetPropertyValue(name, out var value)) continue;
+                if (video is not null)
+                {
+                    if (video[section] is not JsonObject local) video[section] = local = [];
+                    if (!local.ContainsKey(name)) local[name] = value?.GetValueKind() switch
+                    {
+                        System.Text.Json.JsonValueKind.True => "1",
+                        System.Text.Json.JsonValueKind.False => "0",
+                        _ => value?.ToString(),
+                    };
+                }
+                values.Remove(name);
+            }
+            if (values.Count == 0) game.Remove(section);
+        }
+    }
+
+    public const string SocialCategory = "social:roster";
 
     public static bool IsLocalCategory(string category) => category.StartsWith(LocalPrefix, StringComparison.Ordinal);
 
     /// <summary>Client preference categories worth syncing (account ones, then per-PC ones); everything else is per-account history or tooltip flags.</summary>
     public static IReadOnlyList<string> ClientSettingsCategories { get; } =
     [
-        "champ-select", "lol-champ-select", "custom-spell-selections", "lol-general", "lol-notifications",
-        "lol-parties-game-select", "parties-settings", "partiesPositionPreferences", "lol-premade-voice",
-        "lol-perks", "lol-quick-play", "lol-tft", "lol-chat", "lol-home",
-        .. LocalClientKeys.Keys.Select(k => LocalPrefix + k),
+        "champ-select", "custom-spell-selections", "lol-parties-game-select", "parties-settings", "partiesPositionPreferences",
+        "lol-perks", "lol-quick-play", "lol-home", SocialCategory,
+        .. ClientPreferences.Groups.Keys,
     ];
 
     private static readonly Dictionary<string, string> ClientCategoryLabels = new(StringComparer.Ordinal)
@@ -71,11 +88,19 @@ public static class SectionMap
         ["lol-perks"] = "Runes preferences",
         ["lol-quick-play"] = "Quick play",
         ["lol-tft"] = "Teamfight Tactics",
-        ["lol-chat"] = "Chat filter",
+        ["lol-chat"] = "Chat and friend alerts",
+        [SocialCategory] = "Friends list and chat notifications",
+        ["lol-publishing-content"] = "Content language",
+        ["lol-collection-champions"] = "Champion collection",
+        ["lol-collection-chromas"] = "Chroma collection",
+        ["lol-collection-finishers"] = "Finisher collection",
+        ["lol-collection-summoner-icons"] = "Icon collection",
+        ["lol-collection-wards"] = "Ward collection",
+        ["lol-skins-viewer"] = "Skin collection",
         ["lol-home"] = "Home",
         [LocalPrefix + "video"] = "Client window size",
-        [LocalPrefix + "lol-audio"] = "Client music",
-        [LocalPrefix + "lol-premade-voice"] = "Voice input levels",
+        [LocalPrefix + "lol-audio"] = "Client audio",
+        [LocalPrefix + "lol-premade-voice"] = "Microphone levels and noise suppression",
         [LocalPrefix + "lol-user-experience"] = "Client behavior",
     };
 

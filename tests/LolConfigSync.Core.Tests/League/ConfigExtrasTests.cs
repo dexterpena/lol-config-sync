@@ -90,6 +90,21 @@ public sealed class ConfigExtrasTests : IDisposable
     }
 
     [Fact]
+    public void Champion_clear_survives_save_and_reload_alongside_an_explicit_unbind()
+    {
+        var snapshot = new SetupSnapshot
+        {
+            HasChampionBindings = true,
+            InputSettings = JsonNode.Parse("""{"Quickbinds.Annie":{"evtCastSpell1smart":""},"GameEvents.Annie":{"evtCastSpell2":"[<Unbound>]"},"GameEvents":{"evtCastSpell1":""}}""")!.AsObject(),
+        }.DeepClone();
+        Assert.Equal("", (string?)snapshot.InputSettings["Quickbinds.Annie"]!["evtCastSpell1smart"]);
+        Assert.Equal(InputNormalizer.Unbound, (string?)snapshot.InputSettings["GameEvents.Annie"]!["evtCastSpell2"]);
+        Assert.Equal(InputNormalizer.Unbound, (string?)snapshot.InputSettings["GameEvents"]!["evtCastSpell1"]);
+        var key = new SettingKey(SettingsKind.Input, "Quickbinds.Annie", "evtCastSpell1smart");
+        Assert.Equal(key, SettingKey.Parse(key.ToString()));
+    }
+
+    [Fact]
     public async Task Local_client_preferences_expose_only_the_synced_keys()
     {
         _lcu.Responses["/lol-settings/v2/local/lol-premade-voice"] =
@@ -97,7 +112,7 @@ public sealed class ConfigExtrasTests : IDisposable
 
         var value = await Gateway.GetClientSettingAsync("local:lol-premade-voice");
 
-        Assert.Equal("""{"data":{"inputVolume":50,"vadSensitivity":65},"schemaVersion":1}""", value!.ToJsonString());
+        Assert.Equal("""{"data":{"inputVolume":50,"vadSensitivity":65,"vadAuto":false,"noiseSuppressionEnabled":true},"schemaVersion":1}""", value!.ToJsonString());
     }
 
     [Fact]
@@ -123,6 +138,100 @@ public sealed class ConfigExtrasTests : IDisposable
         Assert.True((await Gateway.GetClientSettingAsync("lol-chat"))!["data"]!["chatFilterDisabled"]!.GetValue<bool>());
         await Gateway.PatchClientSettingAsync("lol-chat", JsonNode.Parse("""{"data":{"chatFilterDisabled":false},"schemaVersion":1}""")!.AsObject());
         Assert.Equal("/lol-settings/v2/account/LCUPreferences/lol-chat", Assert.Single(_lcu.Sent).Path);
+    }
+
+    [Fact]
+    public async Task Sparse_audio_preferences_capture_effective_defaults_for_an_account_with_custom_levels()
+    {
+        _lcu.Responses["/lol-settings/v2/local/lol-audio"] = """{"data":{"musicEnabled":false},"schemaVersion":5}""";
+        var value = await Gateway.GetClientSettingAsync("local:lol-audio");
+        Assert.False((bool)value!["data"]!["musicEnabled"]!);
+        Assert.Equal(100, (int)value["data"]!["masterVolume"]!);
+        Assert.True((bool)value["data"]!["banChampVoEnabled"]!);
+    }
+
+    [Fact]
+    public async Task Installed_practice_shortcuts_fill_absent_bindings_and_respect_explicit_unbinds()
+    {
+        var config = Directory.CreateDirectory(Path.Combine(_dir, "Config")).FullName;
+        var assets = Directory.CreateDirectory(Path.Combine(_dir, "Game", "DATA", "FINAL")).FullName;
+        var ini = System.Text.Encoding.UTF8.GetBytes("[PracticeToolEvents]\nevtPracticeToolIncGold=[Shift][t]\nevtPracticeToolTeleport=[Shift][s]\n");
+        using var compressor = new ZstdSharp.Compressor();
+        var compressed = compressor.Wrap(ini).ToArray();
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(assets, "DATA.wad.client"))))
+        {
+            writer.Write(new byte[] { (byte)'R', (byte)'W', 3, 4 });
+            writer.BaseStream.Position = 268;
+            writer.Write(1);
+            writer.Write(0xedc2038c3cd43b28UL);
+            writer.Write(304);
+            writer.Write(compressed.Length);
+            writer.Write(ini.Length);
+            writer.Write((byte)3);
+            writer.BaseStream.Position = 304;
+            writer.Write(compressed);
+        }
+        _lcu.Responses[LeagueGateway.InputSettings] = """{"PracticeToolEvents":{"evtPracticeToolTeleport":""}}""";
+        var input = await new LeagueGateway(_lcu, config).GetInputSettingsAsync();
+        Assert.Equal("[Shift][t]", (string?)input["PracticeToolEvents"]!["evtPracticeToolIncGold"]);
+        Assert.Equal(InputNormalizer.Unbound, (string?)input["PracticeToolEvents"]!["evtPracticeToolTeleport"]);
+    }
+
+    [Fact]
+    public async Task Graphics_keys_have_one_owner_in_live_and_legacy_settings()
+    {
+        _lcu.Responses[LeagueGateway.GameSettings] = """{"General":{"WindowMode":2,"CursorScale":0.5}}""";
+        Assert.Equal("""{"General":{"CursorScale":0.5}}""", (await Gateway.GetGameSettingsAsync()).ToJsonString());
+        var old = new SetupSnapshot
+        {
+            GameSettings = JsonNode.Parse("""{"General":{"WindowMode":2,"Width":1600}}""")!.AsObject(),
+            VideoSettings = JsonNode.Parse("""{"General":{"Width":"1920"}}""")!.AsObject(),
+        }.DeepClone();
+        Assert.Empty(old.GameSettings);
+        Assert.Equal("1920", (string?)old.VideoSettings["General"]!["Width"]);
+        Assert.Equal("2", (string?)old.VideoSettings["General"]!["WindowMode"]);
+    }
+
+    [Fact]
+    public async Task Persisted_only_settings_fill_gaps_in_the_matching_file()
+    {
+        File.WriteAllText(Path.Combine(_dir, "PersistedSettings.json"), """
+            {"files":[{"name":"Game.cfg","sections":[{"name":"HUD","settings":[
+                {"name":"ObjectTooltips","value":"1"},{"name":"GlobalScale","value":"0.1"}]}]},
+                {"name":"Input.ini","sections":[{"name":"GameEvents","settings":[{"name":"evtToggleFogOfWar","value":""}]}]}]}
+            """);
+        WriteCfg("[HUD]\nGlobalScale=0.8\n");
+        _lcu.Responses[LeagueGateway.GameSettings] = "{}";
+        _lcu.Responses[LeagueGateway.InputSettings] = "{}";
+        Assert.Equal("""{"HUD":{"GlobalScale":"0.8","ObjectTooltips":"1"}}""", (await Gateway.GetGameSettingsAsync()).ToJsonString());
+        Assert.Equal(InputNormalizer.Unbound, (string?)(await Gateway.GetInputSettingsAsync())["GameEvents"]!["evtToggleFogOfWar"]);
+    }
+
+    [Fact]
+    public async Task Friend_list_preferences_preserve_target_conversations()
+    {
+        _lcu.Responses[LeagueGateway.ChatSettings] = """{"sortBy":"availability","closed-conversations":{"target":1}}""";
+        var snapshot = await Gateway.GetClientSettingAsync(SectionMap.SocialCategory);
+        Assert.Equal("""{"sortBy":"availability"}""", snapshot!["data"]!.ToJsonString());
+        await Gateway.PatchClientSettingAsync(SectionMap.SocialCategory, JsonNode.Parse("""
+            {"data":{"sortBy":"alphabetical","closed-conversations":{"source":2}}}
+            """)!.AsObject());
+        var request = Assert.Single(_lcu.Sent);
+        Assert.Equal(HttpMethod.Put, request.Method);
+        Assert.Equal("""{"sortBy":"alphabetical","closed-conversations":{"target":1}}""", request.Body);
+    }
+
+    [Fact]
+    public async Task Collection_filters_do_not_copy_visit_history_or_downgrade_a_fresh_account()
+    {
+        const string category = "lol-collection-wards";
+        const string path = LeagueGateway.ClientSettingsPrefix + category;
+        _lcu.Responses[path] = """{"data":{"sortingDropdownKey":"name","lastVisitTime":123},"schemaVersion":1}""";
+        var snapshot = await Gateway.GetClientSettingAsync(category);
+        Assert.Equal("""{"sortingDropdownKey":"name"}""", snapshot!["data"]!.ToJsonString());
+        _lcu.Responses[path] = """{"data":null,"schemaVersion":0}""";
+        await Gateway.PatchClientSettingAsync(category, snapshot);
+        Assert.Equal("""{"data":{"sortingDropdownKey":"name"},"schemaVersion":1}""", Assert.Single(_lcu.Sent).Body);
     }
 
     [Theory]

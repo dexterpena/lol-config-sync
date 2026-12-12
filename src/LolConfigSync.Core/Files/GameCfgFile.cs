@@ -29,10 +29,12 @@ public static class GameCfgFile
     }
 
     /// <summary>Reads every key as a string, shaped <c>{section: {key: value}}</c>.</summary>
-    public static JsonObject ReadAll(string path)
+    public static JsonObject ReadAll(string path) => ReadAll(File.ReadLines(path));
+
+    internal static JsonObject ReadAll(IEnumerable<string> lines)
     {
         var result = new JsonObject();
-        foreach (var (section, values) in Parse(File.ReadAllLines(path)))
+        foreach (var (section, values) in Parse(lines))
         {
             var found = new JsonObject();
             foreach (var (name, value) in values) found[name] = value;

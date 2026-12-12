@@ -7,6 +7,7 @@ third-party software, each under its own license.
 |-----------|----------|---------|
 | [.NET runtime and WPF](https://github.com/dotnet/runtime) (Microsoft) | Runs the app; bundled into the self-contained `LolConfigSync.exe` | [MIT](https://github.com/dotnet/runtime/blob/main/LICENSE.TXT) |
 | [H.NotifyIcon, H.NotifyIcon.Wpf, H.GeneratedIcons.System.Drawing](https://github.com/HavenDV/H.NotifyIcon) (havendv) | Tray icon and notifications | [MIT](https://github.com/HavenDV/H.NotifyIcon/blob/master/LICENSE) |
+| [ZstdSharp.Port](https://github.com/oleg-st/ZstdSharp) (Oleg Stepanischev) | Reads the default bindings from the installed game archive | [MIT](https://github.com/oleg-st/ZstdSharp/blob/master/LICENSE) |
 
 Build-time tools that are not shipped inside the app:
 

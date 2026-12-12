@@ -8,6 +8,7 @@ The release workflow uses each version's section below as that release's notes o
 
 - Syncs more of your client: **color filters** and other game settings the League client hides from other apps, **voice chat** settings (including mic sensitivity and activation), the **client window size**, **client music**, the **chat filter** and **close client during game**. Settings tied to this PC, like your chosen microphone, are left alone.
 - Fixed the repeated "League didn't keep some Hotkeys settings" warning after a sync. League reports an unbound hotkey two ways and the app now treats them as the same.
+- Added Practice Tool and replay shortcuts, champion-specific hotkey inheritance, client mixer levels, low-spec options, noise suppression, friend-list preferences and collection filters. Each sync category now describes the settings it covers.
 - An existing main setup picks up the new settings the next time you log into your main account.
 
 ## [1.2.1] - 2026-12-07

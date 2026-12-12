@@ -27,7 +27,16 @@ public static class MainDiff
         foreach (var kind in Kinds)
         {
             if (Unreadable(current, KindPart(kind))) continue;
-            var wanted = SettingsFilter.Apply(main.Settings(kind), kind, settings);
+            var source = main.Settings(kind);
+            var actual = current.Settings(kind);
+            if (kind == SettingsKind.Input && main.HasChampionBindings && current.HasChampionBindings)
+            {
+                source = (JsonObject)source.DeepClone();
+                actual = (JsonObject)actual.DeepClone();
+                InputNormalizer.AddInherited(source, actual);
+                InputNormalizer.AddInherited(actual, source);
+            }
+            var wanted = SettingsFilter.Apply(source, kind, settings);
             foreach (var (section, node) in wanted)
             {
                 if (node is not JsonObject values) continue;
@@ -35,12 +44,14 @@ public static class MainDiff
                 {
                     var key = new SettingKey(kind, section, name);
                     if (overrides.Has(puuid, key)) continue;
-                    if (current.Settings(kind)[section] is not JsonObject currentValues || !currentValues.ContainsKey(name)) continue;
+                    if (actual[section] is not JsonObject currentValues || !currentValues.ContainsKey(name)) continue;
                     var currentValue = currentValues[name];
                     if (JsonNode.DeepEquals(mainValue, currentValue)) continue;
 
                     var syncSection = SectionMap.SectionFor(kind, section);
-                    keyItems.Add(new DiffItem(syncSection, SectionMap.Title(syncSection), SettingLabels.For(key), Text(mainValue), Text(currentValue), key, null));
+                    string Show(JsonNode? value) => kind == SettingsKind.Input && InputNormalizer.IsChampionSection(section)
+                        && Text(value).Length == 0 ? "Inherit Global" : Text(value);
+                    keyItems.Add(new DiffItem(syncSection, SectionMap.Title(syncSection), SettingLabels.For(key), Show(mainValue), Show(currentValue), key, null));
                 }
             }
         }
@@ -96,7 +107,8 @@ public static class MainDiff
                     section = [];
                     result.Settings(key.Kind)[key.Section] = section;
                 }
-                section[key.Name] = value?.DeepClone();
+                section[key.Name] = value is null && key.Kind == SettingsKind.Input && InputNormalizer.IsChampionSection(key.Section)
+                    ? JsonValue.Create("") : value?.DeepClone();
                 continue;
             }
 

@@ -19,6 +19,7 @@ public sealed class AppHost : IAsyncDisposable
         LeagueGateway.ItemSetsPrefix,
         LeagueGateway.ClientSettingsPrefix,
         LeagueGateway.LocalSettingsPrefix,
+        LeagueGateway.ChatSettings,
     ];
 
     private readonly AppDataStore _store;

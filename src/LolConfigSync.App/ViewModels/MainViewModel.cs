@@ -60,17 +60,17 @@ public sealed class MainViewModel : ObservableObject
 
         AccountSections =
         [
-            Toggle(SyncSection.Hotkeys, "Hotkeys", "Abilities, items, camera and quick-cast keys"),
-            Toggle(SyncSection.Interface, "Interface", "HUD and minimap size, chat, health bars"),
-            Toggle(SyncSection.Game, "Game", "Camera, mouse speed, targeting, cursor"),
-            Toggle(SyncSection.Sound, "Sound", "Volume levels, voice chat and microphone settings"),
+            Toggle(SyncSection.Hotkeys, "Hotkeys", "Global and champion-specific casts, items, attack move, WASD, camera, pings, emotes, shop, replay and Practice Tool shortcuts."),
+            Toggle(SyncSection.Interface, "Interface", "HUD, minimap and shop layout, chat, health bars, damage text, color filters and replay overlays."),
+            Toggle(SyncSection.Game, "Game", "Mouse speed, cursor size, camera movement, targeting, attack move and spell range indicators."),
+            Toggle(SyncSection.Sound, "Sound", "Volume and mute for music, effects, pings, announcer and voices. Includes party voice input and activation."),
         ];
         ExtraSections =
         [
-            Toggle(SyncSection.RunePages, "Rune pages", "Your own pages. One slot always stays free for Porofessor"),
-            Toggle(SyncSection.ItemSets, "Item sets", "Custom item sets"),
-            Toggle(SyncSection.ClientSettings, "Client settings", "Client size and music, chat filter, champ select, party and notifications"),
-            Toggle(SyncSection.Video, "Graphics", "Resolution, window mode and quality on this PC"),
+            Toggle(SyncSection.RunePages, "Rune pages", "Page names, primary and secondary rune paths, individual runes and stat shards. Respects reserved slots."),
+            Toggle(SyncSection.ItemSets, "Item sets", "Set names, item blocks, item order, champion and map assignments, and preferred inventory slots."),
+            Toggle(SyncSection.ClientSettings, "Client settings", "Client size, performance, audio, mic, chat alerts, friends list, collection filters, champion select and party preferences."),
+            Toggle(SyncSection.Video, "Graphics", "Resolution, window mode, FPS cap, V-Sync, anti-aliasing and character, environment, effect and shadow quality."),
         ];
 
         Action<Exception> onError = e => shell.ShowError(e);

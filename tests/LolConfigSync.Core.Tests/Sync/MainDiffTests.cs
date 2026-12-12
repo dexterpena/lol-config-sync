@@ -45,6 +45,24 @@ public class MainDiffTests
         Assert.Equal("Interface", item.Group);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Review_distinguishes_a_champion_override_from_inheriting_global(bool overrideOnMain)
+    {
+        var (main, current) = Pair();
+        main.HasChampionBindings = current.HasChampionBindings = true;
+        (overrideOnMain ? main : current).InputSettings["Quickbinds.Annie"] =
+            JsonNode.Parse("""{"evtCastSpell1smart":"0"}""")!.AsObject();
+        var settings = new AppSettings();
+        var change = Assert.Single(MainDiff.Build(main, current, settings, new AccountOverrides(), Puuid));
+        Assert.Contains("Annie", change.Label);
+        Assert.Equal("Inherit Global", overrideOnMain ? change.NewText : change.OldText);
+        var updated = MainDiff.Apply(main, current, [change], settings);
+        Assert.Equal(overrideOnMain ? "" : "0", (string?)updated.InputSettings["Quickbinds.Annie"]!["evtCastSpell1smart"]);
+        Assert.Empty(MainDiff.Build(updated, current, settings, new AccountOverrides(), Puuid));
+    }
+
     [Fact]
     public void Booleans_render_as_on_and_off_and_strings_are_unquoted()
     {

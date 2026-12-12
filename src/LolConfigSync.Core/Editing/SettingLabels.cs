@@ -100,8 +100,12 @@ public static class SettingLabels
     private static readonly Dictionary<string, int> Order =
         Known.Keys.Select((name, index) => (name, index)).ToDictionary(x => x.name, x => x.index, StringComparer.Ordinal);
 
-    public static string For(SettingKey key) =>
-        Known.TryGetValue(key.Name, out var label) ? label : SplitWords(key.Name);
+    public static string For(SettingKey key)
+    {
+        var label = Known.TryGetValue(key.Name, out var known) ? known : SplitWords(key.Name);
+        return key.Kind == SettingsKind.Input && InputNormalizer.IsChampionSection(key.Section)
+            ? $"{key.Section[(key.Section.IndexOf('.') + 1)..]} · {label}" : label;
+    }
 
     /// <summary>Display order: known settings in their natural order (Q, W, E, R…), then everything else.</summary>
     public static int Rank(SettingKey key) => Order.TryGetValue(key.Name, out var rank) ? rank : int.MaxValue;

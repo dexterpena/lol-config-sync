@@ -159,6 +159,10 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             case var uri when uri.StartsWith(LeagueGateway.ItemSetsPrefix, StringComparison.Ordinal):
                 QueueFlag(SyncSection.ItemSets, () => _pendingItemSets = true);
                 break;
+            case LeagueGateway.ChatSettings:
+                if (_capturableClientCategories.Contains(SectionMap.SocialCategory))
+                    QueueFlag(SyncSection.ClientSettings, () => _pendingClient.Add(SectionMap.SocialCategory));
+                break;
             case var uri when uri.StartsWith(LeagueGateway.ClientSettingsPrefix, StringComparison.Ordinal)
                               || uri.StartsWith(LeagueGateway.LocalSettingsPrefix, StringComparison.Ordinal):
                 var category = uri.StartsWith(LeagueGateway.LocalSettingsPrefix, StringComparison.Ordinal)
@@ -396,6 +400,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         // Graphics are only written to game.cfg by the game itself, so check them when a game ends.
         if (InGamePhases.Contains(previous) && !InGamePhases.Contains(_phase))
         {
+            QueueFullRead();
             try
             {
                 QueueValues(SettingsKind.Video, video.Read());
@@ -595,22 +600,38 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         // Game settings (Sound, Interface, Game) and hotkeys.
         JsonObject Effective(SettingsKind kind)
         {
-            var filtered = SettingsFilter.Apply(source.Settings(kind), kind, settings);
+            var values = source.Settings(kind);
+            if (kind == SettingsKind.Input && source.HasChampionBindings && backup.HasChampionBindings)
+            {
+                values = (JsonObject)values.DeepClone();
+                InputNormalizer.AddInherited(values, backup.InputSettings);
+            }
+            var filtered = SettingsFilter.Apply(values, kind, settings);
             return overrides?.ApplyTo(filtered, kind, account.Puuid) ?? filtered;
         }
 
         var game = Effective(SettingsKind.Game);
+        SectionMap.SeparateGraphics(game);
         var input = Effective(SettingsKind.Input);
+        var currentInput = (JsonObject)backup.InputSettings.DeepClone();
+        if (backup.HasChampionBindings) InputNormalizer.AddInherited(currentInput, input);
+        var inputChanges = SettingsDiff.Changes(input, currentInput);
         var gameOk = !Skipped(SnapshotPart.Game, "Game settings") && game.Count > 0
             && await TryAsync("Game settings", warnings, () => gateway.PatchGameSettingsAsync(game, ct)).ConfigureAwait(false);
         var inputOk = !Skipped(SnapshotPart.Input, "Hotkeys") && input.Count > 0
-            && await TryAsync("Hotkeys", warnings, () => gateway.PatchInputSettingsAsync(input, ct)).ConfigureAwait(false);
-        if (gameOk || inputOk)
+            && (inputChanges.Count == 0 || await TryAsync("Hotkeys", warnings,
+                () => gateway.PatchInputSettingsAsync(inputChanges, ct)).ConfigureAwait(false));
+        if (gameOk || (inputOk && inputChanges.Count > 0))
         {
             await TryAsync("Saving settings", warnings, () => gateway.SaveGameSettingsAsync(ct)).ConfigureAwait(false);
         }
         if (gameOk) await VerifyKeptAsync(SettingsKind.Game, game, () => gateway.GetGameSettingsAsync(ct), pushed, warnings).ConfigureAwait(false);
-        if (inputOk) await VerifyKeptAsync(SettingsKind.Input, input, () => gateway.GetInputSettingsAsync(ct), pushed, warnings).ConfigureAwait(false);
+        if (inputOk) await VerifyKeptAsync(SettingsKind.Input, input, async () =>
+        {
+            var actual = await gateway.GetInputSettingsAsync(ct).ConfigureAwait(false);
+            if (gateway.HasChampionBindingFiles) InputNormalizer.AddInherited(actual, input);
+            return actual;
+        }, pushed, warnings).ConfigureAwait(false);
 
         // Local graphics keys.
         if (settings.IsEnabled(SyncSection.Video) && !Skipped(SnapshotPart.Video, "Graphics")
@@ -664,6 +685,9 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             foreach (var category in SectionMap.ClientSettingsCategories)
             {
                 if (source.ClientSettings[category] is not JsonObject value) continue;
+                // An older capture can contain a version-zero placeholder for untouched controls.
+                // Leave it available for main's refresh without sending an empty preference.
+                if (!restoring && value["data"] is null) continue;
                 if (backup.ClientSettings[category] is JsonObject current)
                 {
                     if (JsonNode.DeepEquals(value, current)) continue;
@@ -690,7 +714,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
         ct.ThrowIfCancellationRequested(); // the client went away mid-push: don't report success
         MarkPushed(account, pushed, capturableClientCategories, shortfallCapacity);
-        if (!restoring && IsMainAccount(account)) await RefreshMainFromAccountAsync(gateway, account, warnings, ct).ConfigureAwait(false);
+        if (!restoring && IsMainAccount(account)) await RefreshMainFromAccountAsync(gateway, account, backup, warnings, ct).ConfigureAwait(false);
         if (restoring) SetAccountState(account, AccountSyncState.OwnSettings);
         else SetAccountState(account, AccountSyncState.Synced, time.GetUtcNow());
         SetStatus(SyncState.Synced, account, lastSync: time.GetUtcNow(), warnings: warnings);
@@ -786,6 +810,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             var saved = main.Settings(kind)[section] as JsonObject;
             foreach (var (name, value) in incoming)
             {
+                if (kind == SettingsKind.Game && !SectionMap.IsSyncableExtra(section, name)) continue;
                 var key = new SettingKey(kind, section, name);
                 var own = overrides.Has(puuid, key);
                 if (!own && (!settings.IsEnabled(group) || settings.IsExcluded(key))) continue;
@@ -951,7 +976,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     /// After main's account is synced with main, adds what main doesn't have yet but the account does (settings the
     /// client's API only started returning, client preferences never saved). This is how an older main setup picks up new kinds of settings.
     /// </summary>
-    private async Task RefreshMainFromAccountAsync(ILeagueGateway gateway, Account account, List<string> warnings, CancellationToken ct)
+    private async Task RefreshMainFromAccountAsync(ILeagueGateway gateway, Account account, SetupSnapshot backup, List<string> warnings, CancellationToken ct)
     {
         if (store.LoadMainSetup() is not { } main) return;
         var changed = false;
@@ -961,14 +986,23 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             changed |= MergeFullRead(main, SettingsKind.Input, await gateway.GetInputSettingsAsync(ct).ConfigureAwait(false), account)).ConfigureAwait(false);
         if (_pushedSections.Contains(SyncSection.ClientSettings) && store.LoadSettings().IsEnabled(SyncSection.ClientSettings))
         {
-            foreach (var category in _capturableClientCategories.Where(c => main.ClientSettings[c] is not JsonObject))
+            foreach (var category in _capturableClientCategories)
             {
-                await TryAsync($"Reading client settings ({category})", warnings, async () =>
+                if (backup.ClientSettings[category] is not JsonObject captured) continue;
+                if (main.ClientSettings[category] is not JsonObject saved || saved["data"] is null)
                 {
-                    if (await gateway.GetClientSettingAsync(category, ct).ConfigureAwait(false) is not { } value) return;
-                    main.ClientSettings[category] = value;
+                    if (JsonNode.DeepEquals(captured, main.ClientSettings[category])) continue;
+                    main.ClientSettings[category] = captured.DeepClone();
                     changed = true;
-                }).ConfigureAwait(false);
+                    continue;
+                }
+                if (saved["data"] is not JsonObject existing || captured["data"] is not JsonObject fields) continue;
+                foreach (var (key, value) in fields)
+                {
+                    if (existing.ContainsKey(key)) continue;
+                    existing[key] = value?.DeepClone();
+                    changed = true;
+                }
             }
         }
         if (!changed) return;
@@ -982,6 +1016,13 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         var settings = store.LoadSettings();
         var overrides = store.LoadOverrides();
         var changed = false;
+        if (kind == SettingsKind.Input && _gateway?.HasChampionBindingFiles == true
+            && _pushedSections.Contains(SyncSection.Hotkeys) && settings.IsEnabled(SyncSection.Hotkeys))
+        {
+            InputNormalizer.AddInherited(full, main.InputSettings);
+            changed = !main.HasChampionBindings;
+            main.HasChampionBindings = true;
+        }
         foreach (var (section, node) in full)
         {
             if (node is not JsonObject values) continue;
@@ -1137,7 +1178,11 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         }
 
         await Read(SnapshotPart.Game, "Reading game settings", async () => snapshot.GameSettings = await gateway.GetGameSettingsAsync(ct).ConfigureAwait(false)).ConfigureAwait(false);
-        await Read(SnapshotPart.Input, "Reading hotkeys", async () => snapshot.InputSettings = await gateway.GetInputSettingsAsync(ct).ConfigureAwait(false)).ConfigureAwait(false);
+        await Read(SnapshotPart.Input, "Reading hotkeys", async () =>
+        {
+            snapshot.InputSettings = await gateway.GetInputSettingsAsync(ct).ConfigureAwait(false);
+            snapshot.HasChampionBindings = gateway.HasChampionBindingFiles;
+        }).ConfigureAwait(false);
         await Read(SnapshotPart.Video, "Reading graphics", () => { snapshot.VideoSettings = video.Read(); return Task.CompletedTask; }).ConfigureAwait(false);
         await Read(SnapshotPart.Runes, "Reading rune pages", async () => snapshot.RunePages = await gateway.GetEditableRunePagesAsync(ct).ConfigureAwait(false)).ConfigureAwait(false);
         await Read(SnapshotPart.ItemSets, "Reading item sets", async () => snapshot.ItemSets = await gateway.GetItemSetsAsync(account, ct).ConfigureAwait(false)).ConfigureAwait(false);
