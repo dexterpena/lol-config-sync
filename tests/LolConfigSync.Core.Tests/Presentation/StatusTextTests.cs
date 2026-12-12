@@ -47,8 +47,20 @@ public class StatusTextTests
     }
 
     [Fact]
-    public void Synced_with_warnings_uses_warning_tone() =>
-        Assert.Equal(StatusTone.Warning, StatusText.Describe(new SyncStatus(SyncState.Synced, Alt, Now, ["x"]), true, Now).Tone);
+    public void Synced_with_warnings_uses_warning_tone()
+    {
+        var v = StatusText.Describe(new SyncStatus(SyncState.Synced, Alt, Now, ["x"]), true, Now);
+        Assert.Equal(StatusTone.Warning, v.Tone);
+        Assert.Equal("Synced to Alt#EUW with warnings", v.Headline);
+    }
+
+    [Fact]
+    public void Error_uses_error_tone()
+    {
+        var v = StatusText.Describe(new SyncStatus(SyncState.Error, Alt, Now, ["boom"]), true, Now);
+        Assert.Equal(StatusTone.Error, v.Tone);
+        Assert.Equal("Sync stopped", v.Headline);
+    }
 
     [Fact]
     public void Syncing_tone() =>

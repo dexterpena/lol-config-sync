@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 The release workflow uses each version's section below as that release's notes on GitHub.
 
+## [1.3.1] - 2026-12-11
+
+- Stopped syncing League's internal HUD mouse click bindings (`evtOnUIMouse1`, `evntHudMoveableSelect`), which collided with Danger Ping (`[Ctrl][Button 1]`) and triggered repeated hotkey warnings. Existing main setups drop those keys automatically.
+- When two hotkeys in your main setup share the same key and League unbinds one of them, the warning now names the key and both actions so you can change or exclude one in **Edit settings** instead of retrying in a loop. Unkept keys are also logged in `log.txt`.
+- Syncs that finish with warnings now clearly show **Synced to … with warnings** and an amber **⚠ Synced with warnings** pill (and amber border/emblem) instead of saying **In sync with main** next to a red bar. Red is reserved for stopped syncs.
+- Fixed the main status diamond emblem staying grey instead of reflecting the current sync state.
+
 ## [1.3.0] - 2026-12-11
 
 - Syncs more of your client: **color filters** and other game settings the League client hides from other apps, **voice chat** settings (including mic sensitivity and activation), the **client window size**, **client music**, the **chat filter** and **close client during game**. Settings tied to this PC, like your chosen microphone, are left alone.

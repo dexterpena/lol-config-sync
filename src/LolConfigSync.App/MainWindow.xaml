@@ -216,12 +216,13 @@
                         </Rectangle.RenderTransform>
                     </Rectangle>
                     <!-- Core: color carries the state -->
-                    <Rectangle x:Name="Core" Width="20" Height="20" RenderTransformOrigin="0.5,0.5" Fill="{StaticResource TextDisabledBrush}">
+                    <Rectangle x:Name="Core" Width="20" Height="20" RenderTransformOrigin="0.5,0.5">
                         <Rectangle.RenderTransform>
                             <RotateTransform Angle="45" />
                         </Rectangle.RenderTransform>
                         <Rectangle.Style>
                             <Style TargetType="Rectangle">
+                                <Setter Property="Fill" Value="{StaticResource TextDisabledBrush}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Tone}" Value="{x:Static p:StatusTone.Synced}">
                                         <Setter Property="Fill" Value="{StaticResource TealBrush}" />
@@ -233,6 +234,9 @@
                                         <Setter Property="Fill" Value="{StaticResource GoldBrush}" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Tone}" Value="{x:Static p:StatusTone.Warning}">
+                                        <Setter Property="Fill" Value="{StaticResource AmberBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Tone}" Value="{x:Static p:StatusTone.Error}">
                                         <Setter Property="Fill" Value="{StaticResource DangerBrush}" />
                                     </DataTrigger>
                                 </Style.Triggers>
@@ -249,8 +253,18 @@
             </Grid>
     
             <!-- ===== Warnings (only when present) ===== -->
-            <Border BorderBrush="{StaticResource DangerBrush}" BorderThickness="1,0,0,0" Padding="12,4" Margin="0,0,0,18"
+            <Border BorderThickness="2,0,0,0" Padding="12,4" Margin="0,0,0,18"
                     Visibility="{Binding HasWarnings, Converter={StaticResource BoolToVisibility}}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderBrush" Value="{StaticResource AmberBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Tone}" Value="{x:Static p:StatusTone.Error}">
+                                <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <ItemsControl ItemsSource="{Binding Warnings}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>

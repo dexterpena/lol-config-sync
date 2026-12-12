@@ -82,6 +82,7 @@ public sealed class LeagueGateway(ILcuClient lcu, string? configDir = null) : IL
         var saved = ConfigExtras.Overlay(await GetObjectAsync(InputSettings, ct).ConfigureAwait(false), ConfigFile("input.ini"), out var readProfile);
         var effective = (JsonObject)_defaultHotkeys.Value.DeepClone();
         SettingsDiff.MergeInto(effective, saved);
+        SectionMap.RemoveExcludedExtras(effective);
         HasChampionBindingFiles = readProfile;
         return InputNormalizer.Normalize(effective);
     }

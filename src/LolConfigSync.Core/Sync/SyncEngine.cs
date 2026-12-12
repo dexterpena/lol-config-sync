@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LolConfigSync.Core.Editing;
 using LolConfigSync.Core.Files;
 using LolConfigSync.Core.Hosting;
 using LolConfigSync.Core.Lcu;
@@ -625,8 +626,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         {
             await TryAsync("Saving settings", warnings, () => gateway.SaveGameSettingsAsync(ct)).ConfigureAwait(false);
         }
-        if (gameOk) await VerifyKeptAsync(SettingsKind.Game, game, () => gateway.GetGameSettingsAsync(ct), pushed, warnings).ConfigureAwait(false);
-        if (inputOk) await VerifyKeptAsync(SettingsKind.Input, input, async () =>
+        if (gameOk) await VerifyKeptAsync(SettingsKind.Game, game, null, () => gateway.GetGameSettingsAsync(ct), pushed, warnings).ConfigureAwait(false);
+        if (inputOk) await VerifyKeptAsync(SettingsKind.Input, input, inputChanges, async () =>
         {
             var actual = await gateway.GetInputSettingsAsync(ct).ConfigureAwait(false);
             if (gateway.HasChampionBindingFiles) InputNormalizer.AddInherited(actual, input);
@@ -733,8 +734,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     /// Reads settings back after a push. Sections League didn't keep are excluded from capture,
     /// so the account's own values can't leak into the main setup.
     /// </summary>
-    private static async Task VerifyKeptAsync(SettingsKind kind, JsonObject pushedValues, Func<Task<JsonObject>> read,
-        HashSet<SyncSection> pushed, List<string> warnings)
+    private static async Task VerifyKeptAsync(SettingsKind kind, JsonObject pushedValues, JsonObject? patchedChanges,
+        Func<Task<JsonObject>> read, HashSet<SyncSection> pushed, List<string> warnings)
     {
         var sections = pushedValues.Select(kv => SectionMap.SectionFor(kind, kv.Key)).ToHashSet();
         JsonObject actual;
@@ -750,10 +751,121 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         var notKept = SettingsDiff.Changes(pushedValues, actual);
         var failedSections = notKept.Select(kv => SectionMap.SectionFor(kind, kv.Key)).ToHashSet();
         pushed.UnionWith(sections.Except(failedSections));
-        if (failedSections.Count > 0)
+        if (failedSections.Count == 0) return;
+
+        foreach (var (section, node) in notKept)
         {
-            warnings.Add($"League didn't keep some {string.Join(", ", failedSections)} settings on this account. Press Sync now to try again.");
+            if (node is not JsonObject values) continue;
+            var actualSection = actual[section] as JsonObject;
+            foreach (var (name, expected) in values)
+            {
+                var got = actualSection?[name];
+                FileLog.Info($"Sync verify: League didn't keep {kind} {section}.{name} (wanted {expected?.ToJsonString() ?? "null"}, got {got?.ToJsonString() ?? "null"})");
+            }
         }
+
+        if (kind == SettingsKind.Input && patchedChanges is not null)
+        {
+            var (conflicts, hasUnexplained) = FindHotkeyConflicts(notKept, actual, patchedChanges);
+            foreach (var (chord, first, second) in conflicts)
+            {
+                warnings.Add($"League can't bind {chord} to both {SettingLabels.For(first)} and {SettingLabels.For(second)}. Change or exclude one in Edit settings.");
+            }
+            if (!hasUnexplained) return;
+        }
+
+        warnings.Add($"League didn't keep some {string.Join(", ", failedSections)} settings on this account. Press Sync now to try again.");
+    }
+
+    /// <summary>
+    /// Identifies unkept hotkeys that League unbound because another patched hotkey kept the same key chord.
+    /// </summary>
+    private static (List<(string Chord, SettingKey First, SettingKey Second)> Conflicts, bool HasUnexplained)
+        FindHotkeyConflicts(JsonObject notKept, JsonObject actual, JsonObject patchedChanges)
+    {
+        var seen = new HashSet<(string NormalizedChord, SettingKey First, SettingKey Second)>();
+        var conflicts = new List<(string Chord, SettingKey First, SettingKey Second)>();
+        var hasUnexplained = false;
+
+        foreach (var (section, node) in notKept)
+        {
+            if (node is not JsonObject values) continue;
+            var actualSection = actual[section] as JsonObject;
+            foreach (var (name, expectedNode) in values)
+            {
+                var expectedChords = HotkeyChords(expectedNode);
+                var actualChords = HotkeyChords(actualSection?[name]);
+                var actualNorms = actualChords.Select(c => c.Normalized).ToHashSet(StringComparer.Ordinal);
+                var expectedNorms = expectedChords.Select(c => c.Normalized).ToHashSet(StringComparer.Ordinal);
+                var dropped = expectedChords.Where(c => !actualNorms.Contains(c.Normalized)).ToList();
+                var addedUnexpected = actualChords.Any(c => !expectedNorms.Contains(c.Normalized));
+
+                if (dropped.Count == 0 || addedUnexpected)
+                {
+                    hasUnexplained = true;
+                    continue;
+                }
+
+                var key = new SettingKey(SettingsKind.Input, section, name);
+                var keyExplained = true;
+                foreach (var (raw, norm) in dropped)
+                {
+                    if (FindConflictingPartner(section, name, norm, actual, patchedChanges) is { } partner)
+                    {
+                        var (first, second) = OrderPair(key, partner);
+                        if (seen.Add((norm, first, second))) conflicts.Add((raw, first, second));
+                    }
+                    else
+                    {
+                        keyExplained = false;
+                    }
+                }
+                if (!keyExplained) hasUnexplained = true;
+            }
+        }
+        return (conflicts, hasUnexplained);
+    }
+
+    private static SettingKey? FindConflictingPartner(string section, string name, string normalizedChord,
+        JsonObject actual, JsonObject patchedChanges)
+    {
+        var isChamp = InputNormalizer.IsChampionSection(section);
+        foreach (var (otherSection, node) in patchedChanges)
+        {
+            if (node is not JsonObject otherValues) continue;
+            var otherIsChamp = InputNormalizer.IsChampionSection(otherSection);
+            if (isChamp != otherIsChamp || (isChamp && otherSection != section)) continue;
+            if (actual[otherSection] is not JsonObject actualOther) continue;
+
+            foreach (var (otherName, _) in otherValues)
+            {
+                if (otherSection == section && otherName == name) continue;
+                if (HotkeyChords(actualOther[otherName]).Any(c => c.Normalized == normalizedChord))
+                    return new SettingKey(SettingsKind.Input, otherSection, otherName);
+            }
+        }
+        return null;
+    }
+
+    private static (SettingKey First, SettingKey Second) OrderPair(SettingKey a, SettingKey b)
+    {
+        var cmp = SettingLabels.Rank(a).CompareTo(SettingLabels.Rank(b));
+        if (cmp == 0) cmp = StringComparer.CurrentCultureIgnoreCase.Compare(SettingLabels.For(a), SettingLabels.For(b));
+        if (cmp == 0) cmp = StringComparer.Ordinal.Compare(a.ToString(), b.ToString());
+        return cmp <= 0 ? (a, b) : (b, a);
+    }
+
+    private static List<(string Raw, string Normalized)> HotkeyChords(JsonNode? node)
+    {
+        if (node?.GetValueKind() != JsonValueKind.String) return [];
+        var result = new List<(string, string)>();
+        foreach (var part in node.GetValue<string>().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(part, InputNormalizer.Unbound, StringComparison.OrdinalIgnoreCase)) continue;
+            var normalized = string.Concat(part.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+            if (normalized.Length > 0) result.Add((part, normalized));
+        }
+        return result;
     }
 
     /// <summary>
@@ -810,7 +922,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             var saved = main.Settings(kind)[section] as JsonObject;
             foreach (var (name, value) in incoming)
             {
-                if (kind == SettingsKind.Game && !SectionMap.IsSyncableExtra(section, name)) continue;
+                if (kind is SettingsKind.Game or SettingsKind.Input && !SectionMap.IsSyncableExtra(section, name)) continue;
                 var key = new SettingKey(kind, section, name);
                 var own = overrides.Has(puuid, key);
                 if (!own && (!settings.IsEnabled(group) || settings.IsExcluded(key))) continue;

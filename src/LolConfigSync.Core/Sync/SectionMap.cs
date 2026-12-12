@@ -27,6 +27,7 @@ public static class SectionMap
         ["General"] = ["CfgVersion", "SystemMouseSpeed"],
         ["Voice"] = ["InputDevice"],
         ["ItemShop"] = ["CurrentTab"],
+        ["HUDEvents"] = ["evtOnUIMouse1", "evntHudMoveableSelect"],
     };
 
     /// <summary>True when a key found only in the config files (not offered by the client's settings API) is worth syncing.</summary>
@@ -34,6 +35,22 @@ public static class SectionMap
     {
         if (VideoKeys.TryGetValue(section, out var video) && video.Contains(name)) return false;
         return !(ExtraKeyExclusions.TryGetValue(section, out var excluded) && (excluded.Contains("*") || excluded.Contains(name)));
+    }
+
+    /// <summary>Removes keys from <see cref="ExtraKeyExclusions"/> that older snapshots may have captured.</summary>
+    internal static void RemoveExcludedExtras(JsonObject settings)
+    {
+        foreach (var (section, names) in ExtraKeyExclusions)
+        {
+            if (settings[section] is not JsonObject values) continue;
+            if (names.Contains("*"))
+            {
+                settings.Remove(section);
+                continue;
+            }
+            foreach (var name in names) values.Remove(name);
+            if (values.Count == 0) settings.Remove(section);
+        }
     }
 
     // League returns some local graphics keys through the game API as well as game.cfg.
