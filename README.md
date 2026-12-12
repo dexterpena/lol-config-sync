@@ -20,7 +20,7 @@ LoL Config Sync works with the client instead of against it. You pick one **main
 - **A main account you control:** the main account stays main until you change it. Changes you make on your main account are saved to the main setup, so your other accounts get them too.
 - **Other accounts don't change main:** if you change a setting on another account, main stays as it is. The account shows **Differs from main**, and you decide whether to use **Update main…**, which lists exactly what would change before anything is saved. You get a short **Undo** afterwards.
 - **See every account at a glance:** the Accounts list shows each account you've used and whether it's the main account, in sync, differs, not synced or not synced yet.
-- **Everything that matters:** hotkeys, interface, game and camera settings, sound, rune pages, item sets, client preferences (champ select, party, notifications) and graphics.
+- **Everything that matters:** hotkeys, interface, game and camera settings, sound, rune pages, item sets, client preferences (window size, music, chat filter, champ select, party, notifications), voice chat, color filters and graphics.
 - **You choose what syncs:** a toggle per group, plus "don't sync" on any single setting.
 - **Per-account values:** give one account its own value for any setting (say, different keybinds on a smurf). It's applied on top of the main setup.
 - **Porofessor-friendly:** one rune page slot always stays free for Porofessor, and its pages never spread to your other accounts.
@@ -76,14 +76,18 @@ Use the toggles in the main window to choose:
 
 | Toggle | Covers |
 |--------|--------|
-| Hotkeys | Abilities, items, camera and quick-cast keys |
-| Interface | HUD and minimap size, chat, health bars |
-| Game | Camera, mouse speed, targeting, cursor |
-| Sound | Volume levels |
-| Rune pages | Your own rune pages (one slot always left free for Porofessor) |
-| Item sets | Custom item sets |
-| Client settings | Champ select, party and notification preferences |
-| Graphics | Resolution, window mode and quality. These are per-PC, not per-account, so this just keeps them pinned. |
+| Hotkeys | Primary and secondary bindings for abilities, summoner spells, trinkets and items, including normal, quick, indicator and self-cast. Also covers movement and attack commands, WASD, camera and ally selection, pings, push-to-talk, emotes, shop, scoreboard, replay and TFT shortcuts. Practice Tool bindings cover gold, levels, cooldowns, teleport, dummies, jungle spawns, timers and game speed. Champion overrides can inherit a global binding or keep a separate value. |
+| Interface | HUD, minimap, chat, shop, death recap and Practice Tool panel scale. Includes minimap position, timers and opacity, health bars and names, combat text, chat channels and timestamps, cooldown display, replay overlays, color palette, brightness, contrast, gamma and color level. |
+| Game | Mouse speed, cursor size and locator, camera offset, zoom, screen shake and respawn behavior, automatic attacks, attack-move targeting, champion-only targeting, spell range clamping and turret range indicators. |
+| Sound | In-game master, music, ambience, effects, announcer, pings, notifications and voice levels and mutes. Also covers saved voice input mode, sensitivity, volume, auto-join, mute on connect and voice indicators. |
+| Rune pages | Names, primary and secondary paths, selected runes and stat shards from editable pages. Pages fit into the target account's available slots after the configured reservation for tools such as Porofessor. |
+| Item sets | Custom sets returned by League's item-set service, including titles, item blocks and order, items and counts, champion and map assignments, and preferred inventory slots when present. |
+| Client settings | Window size, low-spec mode, motion effects, ability previews and closing the client during a game. Client audio includes master, music and effects levels, ambience, champion-select music and pick/ban voices. Voice controls include party/team auto-join, push-to-talk keys, mic level, automatic sensitivity and noise suppression. Also includes chat filtering and alerts, friend grouping and sorting, collection sort and filters, content language, notifications, champion favorites and spell choices, party roles and quick-play loadouts. |
+| Graphics | Game resolution and window mode, frame-rate cap, V-Sync, anti-aliasing, shadows, character models, environments and effects. These values are stored on this PC. |
+
+League stores microphone device selection and replay/highlight folder locations on the installation. Account identity, contacts, conversation history and block lists belong to each account. Practice Tool commands such as resetting cooldowns and spawning dummies last for the current match.
+
+See the [field-by-field list from the client and Practice Tool](docs/settings-coverage.md).
 
 ### Editing settings
 
@@ -129,7 +133,7 @@ In a `data` folder next to `LolConfigSync.exe`, so moving or copying the app fol
 ## FAQ
 
 **Can I get banned for this?**
-The app never reads or touches the game itself. It only uses the League client's local interface on your PC, the same one tools like Porofessor and Blitz use to import runes, and League's own config files. That said, this is an unofficial tool, so use it at your own risk.
+The app uses the League client's local interface and configuration files. It also reads the default hotkey table from your installed patch. That said, this is an unofficial tool, so use it at your own risk.
 
 **I made `PersistedSettings.json` read-only before. Do I need to undo that?**
 No. The app turns the read-only flag off (keeping a copy) so League can save your settings again.

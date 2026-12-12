@@ -42,7 +42,10 @@ Endpoints used (see `LeagueGateway`):
 | Rune pages | `GET /lol-perks/v1/pages`, `GET /lol-perks/v1/inventory`, `POST`/`DELETE /lol-perks/v1/pages[/{id}]` |
 | Item sets | `GET`/`PUT /lol-item-sets/v1/item-sets/{summonerId}/sets` |
 | Client preferences | `GET`/`PATCH /lol-settings/v2/account/LCUPreferences/{category}` |
+| Client preferences on this PC | `GET`/`PATCH /lol-settings/v2/local/{category}` (window zoom, client music, microphone levels; stored as `local:{category}`) |
 | Profile icon | `GET /lol-game-data/assets/v1/profile-icons/{id}.jpg` |
+
+The client's settings API leaves out some `game.cfg` and `input.ini` keys (color filters, many voice and chat options). `LeagueGateway` adds those keys to what it reads, straight from the files (skipping machine-specific ones, see `SectionMap.ExtraKeyExclusions`). Writing them still goes through the same API, which saves them to the files.
 
 Graphics settings (resolution, window mode, quality) are **not** stored per account by Riot. They live only in the PC's `game.cfg`, so `GameCfgVideoFile` reads and writes those keys directly, and only while no game is running.
 

@@ -14,6 +14,9 @@ public readonly record struct SettingKey(SettingsKind Kind, string Section, stri
         {
             throw new FormatException($"Not a setting key: '{text}'");
         }
+        var lastDot = text.LastIndexOf('.');
+        if (kind == SettingsKind.Input && lastDot > dot && InputNormalizer.IsChampionSection(text[(colon + 1)..lastDot]))
+            dot = lastDot;
         return new SettingKey(kind, text[(colon + 1)..dot], text[(dot + 1)..]);
     }
 }

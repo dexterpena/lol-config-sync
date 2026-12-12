@@ -57,6 +57,59 @@ public sealed class SyncEngineCaptureTests : IDisposable
     }
 
     [Fact]
+    public async Task Setting_the_event_leaves_out_is_still_captured_on_the_main_account()
+    {
+        var gw = await PushedMainAsync();
+        // The client's change event only lists the settings its API knows; a color filter is saved too.
+        gw.State.Game["Accessibility"] = Obj("""{"ColorGamma":"0.6000"}""");
+
+        await _h.Engine.HandleLcuEventAsync(Event(GameUri, Obj("""{"HUD":{"GlobalScale":0.5}}""")), default);
+        await AdvanceAndFlushAsync(TimeSpan.FromSeconds(4));
+
+        Assert.Equal("0.6000", _h.Store.LoadMainSetup()!.GameSettings["Accessibility"]!["ColorGamma"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Client_window_size_and_music_are_captured_on_the_main_account()
+    {
+        var gw = await PushedMainAsync();
+        gw.State.Client["local:video"] = Obj("""{"data":{"ZoomScale":1.25},"schemaVersion":1}""");
+
+        await _h.Engine.HandleLcuEventAsync(Event("/lol-settings/v2/local/video", Obj("""{"data":{"ZoomScale":1.25},"schemaVersion":1}""")), default);
+        await AdvanceAndFlushAsync(TimeSpan.FromSeconds(4));
+
+        Assert.Equal(1.25, _h.Store.LoadMainSetup()!.ClientSettings["local:video"]!["data"]!["ZoomScale"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public async Task Main_account_login_adds_settings_the_main_setup_did_not_have_yet()
+    {
+        _h.SeedMainSetup();
+        var state = MainState();
+        state.Game["Accessibility"] = Obj("""{"ColorGamma":"0.6000"}""");
+        state.Client["local:video"] = Obj("""{"data":{"ZoomScale":1.25},"schemaVersion":1}""");
+
+        await _h.Engine.OnConnectedAsync(new FakeLeagueGateway(Main, state), default);
+
+        var main = _h.Store.LoadMainSetup()!;
+        Assert.Equal("0.6000", main.GameSettings["Accessibility"]!["ColorGamma"]!.GetValue<string>());
+        Assert.Equal(1.25, main.ClientSettings["local:video"]!["data"]!["ZoomScale"]!.GetValue<double>());
+        Assert.Equal(0.5, main.GameSettings["HUD"]!["GlobalScale"]!.GetValue<double>());
+    }
+
+    [Fact]
+    public async Task Another_accounts_login_never_adds_settings_to_the_main_setup()
+    {
+        _h.SeedMainSetup();
+        var state = AltState();
+        state.Game["Accessibility"] = Obj("""{"ColorGamma":"0.6000"}""");
+
+        await _h.Engine.OnConnectedAsync(new FakeLeagueGateway(Alt, state), default);
+
+        Assert.False(_h.Store.LoadMainSetup()!.GameSettings.ContainsKey("Accessibility"));
+    }
+
+    [Fact]
     public async Task Events_before_push_completes_are_not_captured()
     {
         _h.SeedMainSetup();

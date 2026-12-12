@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using LolConfigSync.Core.League;
 using LolConfigSync.Core.Model;
 
 namespace LolConfigSync.Core.Sync;
@@ -12,12 +14,64 @@ public static class SectionMap
         ["General"] = ["WindowMode", "Width", "Height", "WaitForVerticalSync"],
     };
 
-    /// <summary>Client preference categories worth syncing; everything else is per-account history or tooltip flags.</summary>
+    /// <summary>Prefix that marks a client category as a per-PC (local) preference rather than an account one.</summary>
+    public const string LocalPrefix = "local:";
+
+    /// <summary>
+    /// Settings in <c>game.cfg</c> / <c>input.ini</c> that are never synced: values tied to this PC or this install, or
+    /// UI state that changes constantly. A <c>"*"</c> entry excludes the whole section.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string[]> ExtraKeyExclusions { get; } = new Dictionary<string, string[]>
+    {
+        ["Mobile"] = ["*"],
+        ["General"] = ["CfgVersion", "SystemMouseSpeed"],
+        ["Voice"] = ["InputDevice"],
+        ["ItemShop"] = ["CurrentTab"],
+    };
+
+    /// <summary>True when a key found only in the config files (not offered by the client's settings API) is worth syncing.</summary>
+    public static bool IsSyncableExtra(string section, string name)
+    {
+        if (VideoKeys.TryGetValue(section, out var video) && video.Contains(name)) return false;
+        return !(ExtraKeyExclusions.TryGetValue(section, out var excluded) && (excluded.Contains("*") || excluded.Contains(name)));
+    }
+
+    // League returns some local graphics keys through the game API as well as game.cfg.
+    // Keep a single owner, including for snapshots made before the graphics toggle existed.
+    internal static void SeparateGraphics(JsonObject game, JsonObject? video = null)
+    {
+        foreach (var (section, names) in VideoKeys)
+        {
+            if (game[section] is not JsonObject values) continue;
+            foreach (var name in names)
+            {
+                if (!values.TryGetPropertyValue(name, out var value)) continue;
+                if (video is not null)
+                {
+                    if (video[section] is not JsonObject local) video[section] = local = [];
+                    if (!local.ContainsKey(name)) local[name] = value?.GetValueKind() switch
+                    {
+                        System.Text.Json.JsonValueKind.True => "1",
+                        System.Text.Json.JsonValueKind.False => "0",
+                        _ => value?.ToString(),
+                    };
+                }
+                values.Remove(name);
+            }
+            if (values.Count == 0) game.Remove(section);
+        }
+    }
+
+    public const string SocialCategory = "social:roster";
+
+    public static bool IsLocalCategory(string category) => category.StartsWith(LocalPrefix, StringComparison.Ordinal);
+
+    /// <summary>Client preference categories worth syncing (account ones, then per-PC ones); everything else is per-account history or tooltip flags.</summary>
     public static IReadOnlyList<string> ClientSettingsCategories { get; } =
     [
-        "champ-select", "lol-champ-select", "custom-spell-selections", "lol-general", "lol-notifications",
-        "lol-parties-game-select", "parties-settings", "partiesPositionPreferences", "lol-premade-voice",
-        "lol-perks", "lol-quick-play", "lol-tft",
+        "champ-select", "custom-spell-selections", "lol-parties-game-select", "parties-settings", "partiesPositionPreferences",
+        "lol-perks", "lol-quick-play", "lol-home", SocialCategory,
+        .. ClientPreferences.Groups.Keys,
     ];
 
     private static readonly Dictionary<string, string> ClientCategoryLabels = new(StringComparer.Ordinal)
@@ -34,6 +88,20 @@ public static class SectionMap
         ["lol-perks"] = "Runes preferences",
         ["lol-quick-play"] = "Quick play",
         ["lol-tft"] = "Teamfight Tactics",
+        ["lol-chat"] = "Chat and friend alerts",
+        [SocialCategory] = "Friends list and chat notifications",
+        ["lol-publishing-content"] = "Content language",
+        ["lol-collection-champions"] = "Champion collection",
+        ["lol-collection-chromas"] = "Chroma collection",
+        ["lol-collection-finishers"] = "Finisher collection",
+        ["lol-collection-summoner-icons"] = "Icon collection",
+        ["lol-collection-wards"] = "Ward collection",
+        ["lol-skins-viewer"] = "Skin collection",
+        ["lol-home"] = "Home",
+        [LocalPrefix + "video"] = "Client window size",
+        [LocalPrefix + "lol-audio"] = "Client audio",
+        [LocalPrefix + "lol-premade-voice"] = "Microphone levels and noise suppression",
+        [LocalPrefix + "lol-user-experience"] = "Client behavior",
     };
 
     /// <summary>User-facing name of a client preference category; unknown ones get a generic label.</summary>

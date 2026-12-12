@@ -79,7 +79,8 @@
         <!-- One toggle row: title + description on the left, switch on the right -->
         <DataTemplate x:Key="SectionToggleTemplate" DataType="{x:Type vm:SectionToggleViewModel}">
             <CheckBox Style="{StaticResource HexToggle}" IsChecked="{Binding IsEnabled}" Margin="0,0,24,16"
-                      AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Description}">
+                      AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Description}"
+                      ToolTip="{Binding Description}">
                 <StackPanel>
                     <TextBlock Text="{Binding Title}" Style="{StaticResource BodyText}" FontWeight="SemiBold" />
                     <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" Margin="0,2,0,0" />
@@ -317,6 +318,7 @@
                 
             </StackPanel>
             </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
             <TextBlock Text="What syncs" Style="{StaticResource HeadingText}" Margin="0,0,0,14" />
             <Grid>
@@ -328,6 +330,7 @@
                 <ItemsControl Grid.Column="1" ItemsSource="{Binding ExtraSections}" ItemTemplate="{StaticResource SectionToggleTemplate}" Focusable="False" />
             </Grid>
             </StackPanel>
+            </ScrollViewer>
         </DockPanel>
         </Grid>
     </Grid>

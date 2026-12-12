@@ -1,12 +1,22 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LolConfigSync.Core.Files;
 using LolConfigSync.Core.Lcu;
+using LolConfigSync.Core.Model;
+using LolConfigSync.Core.Sync;
 
 namespace LolConfigSync.Core.League;
 
 /// <summary><see cref="ILeagueGateway"/> over the LCU REST API.</summary>
-public sealed class LeagueGateway(ILcuClient lcu) : ILeagueGateway
+/// <param name="configDir">League's Config folder. When given, game and hotkey settings also include the keys the API leaves out.</param>
+public sealed class LeagueGateway(ILcuClient lcu, string? configDir = null) : ILeagueGateway
 {
+    private readonly Lazy<JsonObject> _defaultHotkeys = new(() => InstalledHotkeyDefaults.Read(configDir));
+    public const string ChatSettings = "/lol-chat/v1/settings";
+    private static readonly ClientPreferences SocialPreferences = new(1, [], "sortBy", "chatGroupOffline",
+        "chatGroupMobile", "chatGroupDiscord", "chatGBG", "messageNotificationsEnabled", "showWhenTypingEnabled",
+        "bounceDockIconEnabled");
+
     public const string CurrentSummoner = "/lol-summoner/v1/current-summoner";
     public const string GameflowPhase = "/lol-gameflow/v1/gameflow-phase";
     public const string GameSettings = "/lol-game-settings/v1/game-settings";
@@ -17,6 +27,7 @@ public sealed class LeagueGateway(ILcuClient lcu) : ILeagueGateway
     public const string RuneInventory = "/lol-perks/v1/inventory";
     public const string ItemSetsPrefix = "/lol-item-sets/v1/item-sets/";
     public const string ClientSettingsPrefix = "/lol-settings/v2/account/LCUPreferences/";
+    public const string LocalSettingsPrefix = "/lol-settings/v2/local/";
 
     public async Task<Account?> GetCurrentAccountAsync(CancellationToken ct = default) =>
         ToAccount(await GetOrNullAsync(CurrentSummoner, ct).ConfigureAwait(false));
@@ -58,9 +69,22 @@ public sealed class LeagueGateway(ILcuClient lcu) : ILeagueGateway
         (await GetOrNullAsync(GameSettingsReady, ct).ConfigureAwait(false)) is not { } node
         || node.GetValueKind() != System.Text.Json.JsonValueKind.False;
 
-    public Task<JsonObject> GetGameSettingsAsync(CancellationToken ct = default) => GetObjectAsync(GameSettings, ct);
+    public async Task<JsonObject> GetGameSettingsAsync(CancellationToken ct = default)
+    {
+        var game = await GetObjectAsync(GameSettings, ct).ConfigureAwait(false);
+        SectionMap.SeparateGraphics(game);
+        return ConfigExtras.Overlay(game, ConfigFile("game.cfg"), out _);
+    }
     public Task PatchGameSettingsAsync(JsonObject settings, CancellationToken ct = default) => lcu.SendAsync(HttpMethod.Patch, GameSettings, settings, ct);
-    public Task<JsonObject> GetInputSettingsAsync(CancellationToken ct = default) => GetObjectAsync(InputSettings, ct);
+    public bool HasChampionBindingFiles { get; private set; }
+    public async Task<JsonObject> GetInputSettingsAsync(CancellationToken ct = default)
+    {
+        var saved = ConfigExtras.Overlay(await GetObjectAsync(InputSettings, ct).ConfigureAwait(false), ConfigFile("input.ini"), out var readProfile);
+        var effective = (JsonObject)_defaultHotkeys.Value.DeepClone();
+        SettingsDiff.MergeInto(effective, saved);
+        HasChampionBindingFiles = readProfile;
+        return InputNormalizer.Normalize(effective);
+    }
     public Task PatchInputSettingsAsync(JsonObject settings, CancellationToken ct = default) => lcu.SendAsync(HttpMethod.Patch, InputSettings, settings, ct);
     public Task SaveGameSettingsAsync(CancellationToken ct = default) => lcu.SendAsync(HttpMethod.Post, SaveSettings, null, ct);
 
@@ -93,11 +117,60 @@ public sealed class LeagueGateway(ILcuClient lcu) : ILeagueGateway
             ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         }, ct);
 
-    public async Task<JsonObject?> GetClientSettingAsync(string category, CancellationToken ct = default) =>
-        await GetOrNullAsync(ClientSettingsPrefix + category, ct).ConfigureAwait(false) as JsonObject;
+    public async Task<JsonObject?> GetClientSettingAsync(string category, CancellationToken ct = default)
+    {
+        var path = PreferencePath(category);
+        if (await GetOrNullAsync(path, ct).ConfigureAwait(false) is not JsonObject full) return null;
+        if (category == "lol-parties-game-select") ClientPreferences.RemovePartyHistory(full["data"] as JsonObject);
+        if (category == SectionMap.SocialCategory)
+        {
+            var roster = new JsonObject();
+            SocialPreferences.CopyStored(full, roster);
+            return new JsonObject { ["data"] = roster, ["schemaVersion"] = 1 };
+        }
+        if (!ClientPreferences.Groups.TryGetValue(category, out var group)) return full;
+        var version = full["schemaVersion"]?.GetValue<int>() ?? 0;
+        var data = version <= group.Version ? (JsonObject)group.Defaults.DeepClone() : new JsonObject();
+        group.CopyStored(full["data"] as JsonObject, data);
+        return new JsonObject { ["data"] = data, ["schemaVersion"] = Math.Max(version, group.Version) };
+    }
 
-    public Task PatchClientSettingAsync(string category, JsonObject value, CancellationToken ct = default) =>
-        lcu.SendAsync(HttpMethod.Patch, ClientSettingsPrefix + category, value, ct);
+    public async Task PatchClientSettingAsync(string category, JsonObject value, CancellationToken ct = default)
+    {
+        var path = PreferencePath(category);
+        if (category == "lol-parties-game-select")
+        {
+            value = (JsonObject)value.DeepClone();
+            ClientPreferences.RemovePartyHistory(value["data"] as JsonObject);
+        }
+        if (category == SectionMap.SocialCategory)
+        {
+            // This PUT replaces the whole chat document. Retain the target's own conversations and status.
+            var current = await GetObjectAsync(path, ct).ConfigureAwait(false);
+            SocialPreferences.CopyStored(value["data"] as JsonObject, current);
+            await lcu.SendAsync(HttpMethod.Put, path, current, ct).ConfigureAwait(false);
+            return;
+        }
+        if (ClientPreferences.Groups.TryGetValue(category, out var group))
+        {
+            var current = await GetOrNullAsync(path, ct).ConfigureAwait(false) as JsonObject;
+            var merged = current?["data"] as JsonObject ?? [];
+            group.CopyStored(value["data"] as JsonObject, merged);
+            value = new JsonObject
+            {
+                ["data"] = merged.DeepClone(),
+                ["schemaVersion"] = Math.Max(current?["schemaVersion"]?.GetValue<int>() ?? 0,
+                    value["schemaVersion"]?.GetValue<int>() ?? group.Version),
+            };
+        }
+        await lcu.SendAsync(HttpMethod.Patch, path, value, ct).ConfigureAwait(false);
+    }
+
+    private static string PreferencePath(string category) => category == SectionMap.SocialCategory ? ChatSettings :
+        SectionMap.IsLocalCategory(category) ? LocalSettingsPrefix + category[SectionMap.LocalPrefix.Length..] :
+        ClientSettingsPrefix + category;
+
+    private string? ConfigFile(string name) => configDir is null ? null : Path.Combine(configDir, name);
 
     private static string ItemSetsPath(Account account) => $"{ItemSetsPrefix}{account.SummonerId}/sets";
 

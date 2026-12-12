@@ -21,6 +21,7 @@ public interface ILeagueGateway
     Task<JsonObject> GetGameSettingsAsync(CancellationToken ct = default);
     Task PatchGameSettingsAsync(JsonObject settings, CancellationToken ct = default);
     Task<JsonObject> GetInputSettingsAsync(CancellationToken ct = default);
+    bool HasChampionBindingFiles { get; }
     Task PatchInputSettingsAsync(JsonObject settings, CancellationToken ct = default);
     Task SaveGameSettingsAsync(CancellationToken ct = default);
 

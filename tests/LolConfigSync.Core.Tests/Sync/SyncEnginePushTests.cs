@@ -15,6 +15,35 @@ public sealed class SyncEnginePushTests : IDisposable
 
     private FakeLeagueGateway AltGateway() => new(Alt, AltState());
 
+    [Fact]
+    public async Task Older_main_setup_learns_new_audio_fields_from_main_and_preserves_its_saved_music_toggle()
+    {
+        const string category = "local:lol-audio";
+        _h.SeedMainSetup(s => s.ClientSettings[category] = Obj("""{"data":{"musicEnabled":false},"schemaVersion":5}"""));
+        var gw = new FakeLeagueGateway(Main, MainState());
+        gw.State.Client[category] = Obj("""{"data":{"masterVolume":82,"musicEnabled":true},"schemaVersion":5}""");
+        await _h.Engine.OnConnectedAsync(gw, default);
+        var data = _h.Store.LoadMainSetup()!.ClientSettings[category]!["data"]!;
+        Assert.False((bool)data["musicEnabled"]!);
+        Assert.Equal(82, (int)data["masterVolume"]!);
+    }
+
+    [Theory]
+    [InlineData(true, true, "")]
+    [InlineData(false, true, "0")]
+    [InlineData(true, false, "0")]
+    public async Task Complete_hotkey_capture_clears_only_target_champion_overrides(bool complete, bool enabled, string expected)
+    {
+        _h.SeedMainSetup(snapshot => snapshot.HasChampionBindings = complete);
+        if (!enabled) _h.SetSettings(s => s.EnabledSections.Remove(SyncSection.Hotkeys));
+        var gw = AltGateway();
+        gw.State.Input["Quickbinds.Annie"] = Obj("""{"evtCastSpell1smart":"0","evtCastSpell2smart":"0"}""");
+        _h.SetSettings(s => s.ExcludedKeys.Add("input:Quickbinds.Annie.evtCastSpell2smart"));
+        await _h.Engine.OnConnectedAsync(gw, default);
+        Assert.Equal(expected, (string?)gw.State.Input["Quickbinds.Annie"]!["evtCastSpell1smart"]);
+        Assert.Equal("0", (string?)gw.State.Input["Quickbinds.Annie"]!["evtCastSpell2smart"]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -33,6 +62,25 @@ public sealed class SyncEnginePushTests : IDisposable
         Assert.Contains("PATCH client lol-perks", gw.Calls);
         Assert.Equal(!alreadyMatches, _h.Engine.Status.Warnings.Any(w => w.Contains(category)));
         Assert.Equal(1, gw.State.Client[category]["schemaVersion"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Settings_the_client_api_leaves_out_and_client_preferences_reach_the_account()
+    {
+        _h.SeedMainSetup(s =>
+        {
+            s.GameSettings["Accessibility"] = Obj("""{"ColorGamma":"0.6000"}""");
+            s.ClientSettings["local:lol-audio"] = Obj("""{"data":{"musicEnabled":false},"schemaVersion":5}""");
+            s.ClientSettings["lol-chat"] = Obj("""{"data":{"chatFilterDisabled":true},"schemaVersion":1}""");
+        });
+        var gw = AltGateway();
+
+        await _h.Engine.OnConnectedAsync(gw, default);
+
+        Assert.Equal("0.6000", gw.State.Game["Accessibility"]!["ColorGamma"]!.GetValue<string>());
+        Assert.False(gw.State.Client["local:lol-audio"]["data"]!["musicEnabled"]!.GetValue<bool>());
+        Assert.True(gw.State.Client["lol-chat"]["data"]!["chatFilterDisabled"]!.GetValue<bool>());
+        Assert.Empty(_h.Engine.Status.Warnings);
     }
 
     [Fact]
