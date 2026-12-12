@@ -15,12 +15,19 @@ public class PillTests
         Assert.Equal(new Pill(text, style), Pill.For(state, isMain: false));
     }
 
+    [Fact]
+    public void Synced_secondary_with_warnings_shows_warning_pill()
+    {
+        Assert.Equal(new Pill("⚠ Synced with warnings", "PillChanged"), Pill.For(AccountSyncState.Synced, isMain: false, hasWarnings: true));
+    }
+
     [Theory]
     [InlineData(AccountSyncState.Synced)]
     [InlineData(AccountSyncState.OwnSettings)]
     public void Main_account_always_shows_main(AccountSyncState state)
     {
         Assert.Equal(new Pill("★ Main account", "PillMain"), Pill.For(state, isMain: true));
+        Assert.Equal(new Pill("★ Main account", "PillMain"), Pill.For(state, isMain: true, hasWarnings: true));
     }
 }
 

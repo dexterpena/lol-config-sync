@@ -45,6 +45,10 @@ public static class SettingLabels
         ["evtRecall"] = "Recall",
         ["evtPetMoveClick"] = "Pet Move",
         ["evtSmartPing"] = "Smart Ping",
+        ["evntPlayerPing"] = "Quick Alert Ping",
+        ["evntPlayerPingCursor"] = "Alert Ping",
+        ["evntPlayerPingDanger"] = "Danger Ping",
+        ["evtPlayerPingAreaIsWarded"] = "Area Is Warded Ping",
 
         // Interface
         ["GlobalScale"] = "HUD Scale",

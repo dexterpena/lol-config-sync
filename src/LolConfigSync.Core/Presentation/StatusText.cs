@@ -9,6 +9,7 @@ public enum StatusTone
     Syncing,
     Synced,
     Warning,
+    Error,
 }
 
 public sealed record StatusView(StatusTone Tone, string Headline, string Detail);
@@ -38,10 +39,12 @@ public static class StatusText
             SyncState.Syncing => new(StatusTone.Syncing, $"Syncing to {riotId}",
                 "Backing up this account, then applying your setup."),
 
-            SyncState.Synced => new(status.Warnings.Count > 0 ? StatusTone.Warning : StatusTone.Synced, $"Synced to {riotId}",
+            SyncState.Synced => new(
+                status.Warnings.Count > 0 ? StatusTone.Warning : StatusTone.Synced,
+                status.Warnings.Count > 0 ? $"Synced to {riotId} with warnings" : $"Synced to {riotId}",
                 status.LastSync is { } last ? $"Last synced {Ago(now - last)}" : "Up to date"),
 
-            _ => new(StatusTone.Warning, "Sync stopped", "See the details below."),
+            _ => new(StatusTone.Error, "Sync stopped", "See the details below."),
         };
     }
 

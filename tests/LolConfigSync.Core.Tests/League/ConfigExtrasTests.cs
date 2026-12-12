@@ -234,12 +234,37 @@ public sealed class ConfigExtrasTests : IDisposable
         Assert.Equal("""{"data":{"sortingDropdownKey":"name"},"schemaVersion":1}""", Assert.Single(_lcu.Sent).Body);
     }
 
+    [Fact]
+    public async Task Internal_hud_mouse_bindings_are_excluded_from_reads_and_legacy_snapshots()
+    {
+        File.WriteAllText(Path.Combine(_dir, "input.ini"),
+            "[HUDEvents]\r\nevtOnUIMouse1=[Button 1],[Ctrl] [Button 1]\r\nevntHudMoveableSelect=[Button 1]\r\nevtTogglePlayerStats=[Ctrl][c]\r\n");
+        _lcu.Responses[LeagueGateway.InputSettings] = """{"HUDEvents":{"evtTogglePlayerStats":"[Ctrl][c]"}}""";
+
+        var input = await Gateway.GetInputSettingsAsync();
+        var hud = input["HUDEvents"]!.AsObject();
+        Assert.False(hud.ContainsKey("evtOnUIMouse1"));
+        Assert.False(hud.ContainsKey("evntHudMoveableSelect"));
+        Assert.Equal("[Ctrl][c]", (string?)hud["evtTogglePlayerStats"]);
+
+        var legacy = new SetupSnapshot
+        {
+            InputSettings = JsonNode.Parse("""{"HUDEvents":{"evtOnUIMouse1":"[Button 1],[Ctrl] [Button 1]","evntHudMoveableSelect":"[Button 1]","evtTogglePlayerStats":"[Ctrl][c]"}}""")!.AsObject(),
+        }.DeepClone();
+        var cleanedHud = legacy.InputSettings["HUDEvents"]!.AsObject();
+        Assert.False(cleanedHud.ContainsKey("evtOnUIMouse1"));
+        Assert.False(cleanedHud.ContainsKey("evntHudMoveableSelect"));
+        Assert.Equal("[Ctrl][c]", (string?)cleanedHud["evtTogglePlayerStats"]);
+    }
+
     [Theory]
     [InlineData("Accessibility", "ColorGamma", true)]
     [InlineData("Voice", "InputDevice", false)]
     [InlineData("Mobile", "AppRegion", false)]
     [InlineData("General", "WindowMode", false)]
     [InlineData("General", "CfgVersion", false)]
+    [InlineData("HUDEvents", "evtOnUIMouse1", false)]
+    [InlineData("HUDEvents", "evntHudMoveableSelect", false)]
     [InlineData("Chat", "EnableChatFilter", true)]
     public void Extra_key_filter(string section, string name, bool syncable) =>
         Assert.Equal(syncable, SectionMap.IsSyncableExtra(section, name));

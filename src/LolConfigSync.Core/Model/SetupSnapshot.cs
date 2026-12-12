@@ -35,6 +35,8 @@ public sealed class SetupSnapshot : IJsonOnDeserialized
     void IJsonOnDeserialized.OnDeserialized()
     {
         SectionMap.SeparateGraphics(GameSettings, VideoSettings);
+        SectionMap.RemoveExcludedExtras(GameSettings);
+        SectionMap.RemoveExcludedExtras(InputSettings);
         ClientPreferences.RemovePartyHistory(ClientSettings["lol-parties-game-select"]?["data"] as JsonObject);
         if (!HasChampionBindings)
         {

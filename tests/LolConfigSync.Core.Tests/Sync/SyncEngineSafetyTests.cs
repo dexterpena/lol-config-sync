@@ -346,6 +346,34 @@ public sealed class SyncEngineSafetyTests : IDisposable
     }
 
     [Fact]
+    public async Task Duplicate_hotkey_eviction_reports_the_conflicting_actions_instead_of_retry()
+    {
+        _h.SeedMainSetup(s =>
+        {
+            s.InputSettings["GameEvents"]!["evtPlayerHoldPosition"] = "[h]";
+            s.InputSettings["GameEvents"]!["evtPlayerPingAreaIsWarded"] = "[h]";
+            s.InputSettings["GameEvents"]!["evtToggleReplayUI"] = "[h]";
+        });
+        var state = AltState();
+        state.Input["GameEvents"]!["evtPlayerHoldPosition"] = "[h]";
+        state.Input["GameEvents"]!["evtToggleReplayUI"] = "[h]";
+        var gw = new FakeLeagueGateway(Alt, state)
+        {
+            OnInputPatched = patched =>
+            {
+                // League unbinds Hold Position when Area Is Warded is patched onto [h].
+                if (patched["GameEvents"]?["evtPlayerPingAreaIsWarded"]?.GetValue<string>() == "[h]")
+                    state.Input["GameEvents"]!["evtPlayerHoldPosition"] = InputNormalizer.Unbound;
+            },
+        };
+
+        await _h.Engine.OnConnectedAsync(gw, default);
+
+        var warning = Assert.Single(_h.Engine.Status.Warnings);
+        Assert.Equal("League can't bind [h] to both Hold Position and Area Is Warded Ping. Change or exclude one in Edit settings.", warning);
+    }
+
+    [Fact]
     public async Task Login_event_cancels_previous_push_before_the_queue_is_drained()
     {
         _h.SeedMainSetup();

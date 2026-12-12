@@ -41,6 +41,9 @@ public sealed class FakeLeagueGateway : ILeagueGateway
     /// <summary>When set, PATCH game waits on this (honoring cancellation) before applying.</summary>
     public TaskCompletionSource? GamePatchGate { get; set; }
 
+    /// <summary>Optional hook run after PATCH input merges into <see cref="State"/>.</summary>
+    public Action<JsonObject>? OnInputPatched { get; set; }
+
     public FakeLeagueGateway(Account? account = null, FakeAccountState? state = null)
     {
         Account = account;
@@ -73,7 +76,9 @@ public sealed class FakeLeagueGateway : ILeagueGateway
     public Task PatchInputSettingsAsync(JsonObject settings, CancellationToken ct = default) =>
         Write("input", $"PATCH input {settings.ToJsonString()}", () =>
         {
-            if (!IgnoredWrites.Contains("input")) SettingsDiff.MergeInto(State.Input, settings);
+            if (IgnoredWrites.Contains("input")) return;
+            SettingsDiff.MergeInto(State.Input, settings);
+            OnInputPatched?.Invoke(settings);
         });
 
     public Task SaveGameSettingsAsync(CancellationToken ct = default) => Write("save", "POST save", () => { });

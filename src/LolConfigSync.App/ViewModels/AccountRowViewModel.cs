@@ -9,10 +9,11 @@ namespace LolConfigSync.App.ViewModels;
 /// <summary>The label and theme style of an account's sync-state pill. Colour is never the only signal: each has a glyph and words.</summary>
 public sealed record Pill(string Text, string StyleKey)
 {
-    public static Pill For(AccountSyncState state, bool isMain) => isMain
+    public static Pill For(AccountSyncState state, bool isMain, bool hasWarnings = false) => isMain
         ? new("★ Main account", "PillMain")
         : state switch
         {
+            AccountSyncState.Synced when hasWarnings => new("⚠ Synced with warnings", "PillChanged"),
             AccountSyncState.Synced => new("✓ In sync with main", "PillSynced"),
             AccountSyncState.Changed => new("● Differs from main", "PillChanged"),
             AccountSyncState.NeverSynced => new("○ Never synced", "PillNotSynced"),
@@ -36,7 +37,7 @@ public sealed class AccountRowViewModel : ObservableObject
     private string _detail = "";
 
     public AccountRowViewModel(string puuid, KnownAccount account, bool isMain, bool isLoggedIn, string? originalBackupPath,
-        AccountRowActions actions)
+        AccountRowActions actions, bool hasWarnings = false)
     {
         _account = account;
         Puuid = puuid;
@@ -44,7 +45,7 @@ public sealed class AccountRowViewModel : ObservableObject
         IsMain = isMain;
         IsLoggedIn = isLoggedIn;
         OriginalBackupPath = originalBackupPath;
-        var pill = Pill.For(account.State, isMain);
+        var pill = Pill.For(account.State, isMain, hasWarnings);
         PillText = pill.Text;
         PillStyleKey = pill.StyleKey;
 

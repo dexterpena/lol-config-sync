@@ -342,7 +342,7 @@ public sealed class MainViewModel : ObservableObject
     private bool IsMainAccount => _host.Engine.Status.IsMain;
 
     public bool ShowPill => HasAccount && HasMainSetup;
-    public Pill StatusPill => Pill.For(_host.Engine.Status.AccountState, IsMainAccount);
+    public Pill StatusPill => Pill.For(_host.Engine.Status.AccountState, IsMainAccount, HasWarnings);
 
     /// <summary>A one-off note from the engine, e.g. "Main setup updated from X". Cleared when another account logs in.</summary>
     public string? StatusDetail => _statusDetail;
@@ -508,7 +508,7 @@ public sealed class MainViewModel : ObservableObject
 
     // ---- accounts panel ----
     private readonly AccountRowActions _rowActions;
-    private (string? Puuid, string? Main)? _accountsBuiltFor;
+    private (string? Puuid, string? Main, bool HasWarnings)? _accountsBuiltFor;
 
     public ObservableCollection<AccountRowViewModel> Accounts { get; } = [];
     public bool HasKnownAccounts => Accounts.Count > 0;
@@ -552,13 +552,14 @@ public sealed class MainViewModel : ObservableObject
     {
         var loggedIn = _host.Engine.Status.Account?.Puuid;
         var main = _store.LoadSettings().MainAccountPuuid;
-        _accountsBuiltFor = (loggedIn, main);
+        var hasWarnings = HasWarnings;
+        _accountsBuiltFor = (loggedIn, main, hasWarnings);
         var originals = _store.ListBackups().Where(b => b.IsOriginal).GroupBy(b => b.Puuid)
             .ToDictionary(g => g.Key, g => g.MaxBy(b => b.CreatedAt)!.Path);
 
         var rows = _store.KnownAccounts()
             .Select(a => new AccountRowViewModel(a.Puuid, a.Account, a.Puuid == main, a.Puuid == loggedIn,
-                originals.GetValueOrDefault(a.Puuid), _rowActions))
+                originals.GetValueOrDefault(a.Puuid), _rowActions, hasWarnings: a.Puuid == loggedIn && hasWarnings))
             .OrderByDescending(r => r.IsMain)
             .ThenByDescending(r => r.IsLoggedIn)
             .ThenByDescending(r => r.LastSeen)
@@ -586,7 +587,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void RefreshAccounts()
     {
-        if (_accountsBuiltFor != (_host.Engine.Status.Account?.Puuid, _store.LoadSettings().MainAccountPuuid))
+        if (_accountsBuiltFor != (_host.Engine.Status.Account?.Puuid, _store.LoadSettings().MainAccountPuuid, HasWarnings))
         {
             RebuildAccounts();
             return;
