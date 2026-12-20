@@ -9,16 +9,26 @@ public static class LeagueInstallLocator
 {
     public const string DefaultInstallDir = @"C:\Riot Games\League of Legends";
 
-    public static string? Locate(string? riotClientInstallsJson, string? runningClientExePath, Func<string, bool> isLeagueInstall)
+    public static string? Locate(string? riotClientInstallsJson, string? runningClientExePath, Func<string, bool> isLeagueInstall) =>
+        FindInstalls(riotClientInstallsJson, runningClientExePath is null ? [] : [runningClientExePath], null, isLeagueInstall)
+            .FirstOrDefault();
+
+    public static string? LocateOnThisMachine() => FindInstalls(null).FirstOrDefault();
+
+    /// <summary>Re-evaluate while disconnected. A saved folder may still exist after a move or a second install.</summary>
+    internal static IEnumerable<string> FindInstalls(string? preferredDir) =>
+        FindInstalls(ReadInstallsJson(), RunningClientPaths(), preferredDir, IsLeagueInstall);
+
+    internal static IEnumerable<string> FindInstalls(string? installsJson, IEnumerable<string> runningPaths,
+        string? preferredDir, Func<string, bool> isLeagueInstall)
     {
-        foreach (var candidate in Candidates(riotClientInstallsJson, runningClientExePath))
-        {
-            if (isLeagueInstall(candidate)) return candidate;
-        }
-        return null;
+        var candidates = runningPaths.Select(Path.GetDirectoryName).OfType<string>();
+        if (!string.IsNullOrWhiteSpace(preferredDir)) candidates = candidates.Append(preferredDir);
+        return candidates.Concat(FromInstallsJson(installsJson)).Append(DefaultInstallDir)
+            .Select(Normalize).Distinct(StringComparer.OrdinalIgnoreCase).Where(isLeagueInstall);
     }
 
-    public static string? LocateOnThisMachine()
+    private static string? ReadInstallsJson()
     {
         string? installsJson = null;
         try
@@ -29,22 +39,11 @@ public static class LeagueInstallLocator
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
 
-        return Locate(installsJson, RunningClientExePath(), IsLeagueInstall);
+        return installsJson;
     }
 
     public static bool IsLeagueInstall(string dir) =>
         Path.IsPathFullyQualified(dir) && File.Exists(Path.Combine(dir, "LeagueClient.exe"));
-
-    private static IEnumerable<string> Candidates(string? installsJson, string? runningExe)
-    {
-        if (!string.IsNullOrEmpty(runningExe))
-        {
-            var dir = Path.GetDirectoryName(runningExe);
-            if (!string.IsNullOrEmpty(dir)) yield return dir;
-        }
-        foreach (var dir in FromInstallsJson(installsJson)) yield return dir;
-        yield return DefaultInstallDir;
-    }
 
     private static IEnumerable<string> FromInstallsJson(string? json)
     {
@@ -55,7 +54,6 @@ public static class LeagueInstallLocator
             return clients
                 .Select(kv => kv.Key)
                 .OrderByDescending(k => k.Contains("League of Legends", StringComparison.OrdinalIgnoreCase))
-                .Select(Normalize)
                 .ToList();
         }
         catch (JsonException)
@@ -67,16 +65,31 @@ public static class LeagueInstallLocator
     private static string Normalize(string path) =>
         path.Replace('/', Path.DirectorySeparatorChar).TrimEnd(Path.DirectorySeparatorChar);
 
-    private static string? RunningClientExePath()
+    private static List<string> RunningClientPaths()
     {
-        try
+        var paths = new List<string>();
+        foreach (var name in new[] { "LeagueClientUx", "LeagueClient" })
         {
-            var proc = Process.GetProcessesByName("LeagueClientUx").FirstOrDefault();
-            return proc?.MainModule?.FileName;
+            Process[] clients;
+            try { clients = Process.GetProcessesByName(name); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { continue; }
+
+            foreach (var client in clients)
+            {
+                using (client)
+                {
+                    try
+                    {
+                        if (client.MainModule?.FileName is { } path) paths.Add(path);
+                    }
+                    catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException
+                        or UnauthorizedAccessException or NotSupportedException)
+                    {
+                        // Elevated or exiting client. Still try the other processes and Riot's metadata.
+                    }
+                }
+            }
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        return paths;
     }
 }

@@ -5,6 +5,16 @@ namespace LolConfigSync.Core.Tests.Lcu;
 public class LeagueInstallLocatorTests
 {
     [Fact]
+    public void Running_clients_precede_saved_folder_and_riot_entries_without_duplicate_probes()
+    {
+        var json = """{"associated_client":{"D:/Games/League/":"x","E:/Old/":"x"}}""";
+        var dirs = LeagueInstallLocator.FindInstalls(json,
+            [@"D:\Games\League\LeagueClientUx.exe", @"D:\Games\League\LeagueClient.exe", @"F:\Custom\LeagueClient.exe"],
+            @"E:\OLD", _ => true);
+        Assert.Equal([@"D:\Games\League", @"F:\Custom", @"E:\OLD", LeagueInstallLocator.DefaultInstallDir], dirs);
+    }
+
+    [Fact]
     public void Prefers_riot_installs_json()
     {
         var json = """{"associated_client":{"D:/Riot Games/League of Legends/":"x","D:/Riot Games/VALORANT/live/":"y"}}""";

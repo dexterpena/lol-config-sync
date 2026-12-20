@@ -108,6 +108,30 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         }
     }
 
+    /// <summary>Recover when REST was not ready at connect time or a startup event never arrived.</summary>
+    internal Task RetryPendingLoginAsync(CancellationToken ct)
+    {
+        var session = _session;
+        if (session is null) return Task.CompletedTask;
+        var login = session.Token;
+        return LockedAsync(async token =>
+        {
+            if (session != _session || _gateway is null) return;
+            if (_account is null)
+            {
+                var account = await _gateway.GetCurrentAccountAsync(token).ConfigureAwait(false);
+                if (account is null) session.ConfirmLoggedOut(login);
+                else await HandleLoginAsync(account, login, token).ConfigureAwait(false);
+            }
+            else if (_promptPending || _pushPending)
+            {
+                // A missed logout must not turn a pending sync into a write to another account.
+                if ((await _gateway.GetCurrentAccountAsync(token).ConfigureAwait(false))?.Puuid != _account.Puuid) return;
+                await ResumePendingAsync(token).ConfigureAwait(false);
+            }
+        }, ct, login);
+    }
+
     public async Task OnDisconnectedAsync()
     {
         var session = _session;
@@ -144,7 +168,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
                 await OnPhaseEventAsync(e, token).ConfigureAwait(false);
                 break;
             case LeagueGateway.GameSettingsReady:
-                if (_pushPending && e.Data?.GetValueKind() == JsonValueKind.True) await TryPushAsync(token).ConfigureAwait(false);
+                if (e.Data?.GetValueKind() == JsonValueKind.True) await ResumePendingAsync(token).ConfigureAwait(false);
                 break;
             case LeagueGateway.GameSettings:
                 QueueValues(SettingsKind.Game, e.Data);
@@ -199,6 +223,8 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         if (_gateway is null || _account is null) throw new InvalidOperationException("Log into an account first.");
         _phase = await _gateway.GetGameflowPhaseAsync(token).ConfigureAwait(false);
         if (!IdlePhases.Contains(_phase)) throw new InvalidOperationException("Finish your game first, then make this account main.");
+        if (!await _gateway.IsGameSettingsReadyAsync(token).ConfigureAwait(false))
+            throw new InvalidOperationException("League is still loading your settings. Try again in a moment.");
         var account = _account;
         var settings = store.LoadSettings();
         var previousPuuid = settings.MainAccountPuuid;
@@ -409,7 +435,11 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
-        if (!IdlePhases.Contains(_phase)) return;
+        if (IdlePhases.Contains(_phase)) await ResumePendingAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task ResumePendingAsync(CancellationToken ct)
+    {
         if (_promptPending) await TryPromptAsync(ct).ConfigureAwait(false);
         else if (_pushPending) await TryPushAsync(ct).ConfigureAwait(false);
     }
@@ -451,13 +481,9 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     private async Task TryPromptAsync(CancellationToken ct)
     {
         if (_gateway is null || _account is null || FirstRunPrompt is null) return;
-        _phase = await _gateway.GetGameflowPhaseAsync(ct).ConfigureAwait(false);
-        if (!IdlePhases.Contains(_phase))
-        {
-            SetStatus(SyncState.WaitingForIdle, _account);
-            return;
-        }
+        if (!await ReadyForSetupAsync(_gateway, ct).ConfigureAwait(false)) return;
         _promptPending = false;
+        if (_status.State != SyncState.Connected) SetStatus(SyncState.Connected, _account);
         PendingPrompt = RunPromptAsync(_account, FirstRunPrompt, _accountToken);
     }
 
@@ -476,11 +502,23 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
         await LockedAsync(async token =>
         {
-            // The world may have moved on while the question was open.
-            if (loginToken.IsCancellationRequested || _gateway is null || _account?.Puuid != account.Puuid) return;
-            if (store.LoadMainSetup() is not null) return;
-            await AdoptAsync(_gateway, account, token).ConfigureAwait(false);
-        }, CancellationToken.None).ConfigureAwait(false);
+            // A game may have started or the login may have changed while the dialog was open.
+            if (_gateway is null || _account?.Puuid != account.Puuid || store.LoadMainSetup() is not null) return;
+            try
+            {
+                if (!await ReadyForSetupAsync(_gateway, token).ConfigureAwait(false))
+                {
+                    _promptPending = true;
+                    return;
+                }
+                await AdoptAsync(_gateway, account, token).ConfigureAwait(false);
+            }
+            catch (Exception e) when (!token.IsCancellationRequested && (IsRecoverable(e) || e is OperationCanceledException))
+            {
+                FileLog.Error("Saving the first main setup failed", e);
+                SetStatus(SyncState.Error, account, warnings: ["Couldn't save your main setup. Try Make main again."]);
+            }
+        }, CancellationToken.None, loginToken).ConfigureAwait(false);
     }
 
     /// <summary>Captures <paramref name="account"/> into main and makes it the main account; returns whether it did.</summary>
@@ -497,6 +535,13 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         snapshot.RunePages = RunePagePlanner.WithoutToolPages(snapshot.RunePages, store.LoadSettings().ToolRunePagePrefixes);
 
         ct.ThrowIfCancellationRequested();
+        if ((await gateway.GetCurrentAccountAsync(ct).ConfigureAwait(false))?.Puuid != account.Puuid)
+        {
+            SetStatus(SyncState.Error, account, warnings: ["The logged-in account changed. Main setup was not saved."]);
+            return false;
+        }
+        ct.ThrowIfCancellationRequested();
+        _promptPending = false;
         store.SaveMainSetup(snapshot);
         store.SetMainAccount(account.Puuid, account.RiotId);
         _isMain = true;
@@ -531,17 +576,22 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
 
     // ================= push =================
 
+    private async Task<bool> ReadyForSetupAsync(ILeagueGateway gateway, CancellationToken ct)
+    {
+        _phase = await gateway.GetGameflowPhaseAsync(ct).ConfigureAwait(false);
+        var idle = IdlePhases.Contains(_phase);
+        if (idle && await gateway.IsGameSettingsReadyAsync(ct).ConfigureAwait(false)) return true;
+        var state = idle ? SyncState.WaitingForSettings : SyncState.WaitingForIdle;
+        if (_status.State != state) SetStatus(state, _account);
+        return false;
+    }
+
     private async Task TryPushAsync(CancellationToken ct)
     {
         var gateway = _gateway;
         if (gateway is null || _account is null) return;
 
-        _phase = await gateway.GetGameflowPhaseAsync(ct).ConfigureAwait(false);
-        if (!IdlePhases.Contains(_phase) || !await gateway.IsGameSettingsReadyAsync(ct).ConfigureAwait(false))
-        {
-            SetStatus(SyncState.WaitingForIdle, _account);
-            return;
-        }
+        if (!await ReadyForSetupAsync(gateway, ct).ConfigureAwait(false)) return;
 
         var main = store.LoadMainSetup();
         if (main is null) return;

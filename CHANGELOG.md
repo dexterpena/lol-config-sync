@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 The release workflow uses each version's section below as that release's notes on GitHub.
 
+## [1.3.2] - 2026-12-19
+
+- Open League and LoL Config Sync in either order. The app looks for the running client again after startup and reconnects after a restart, even if an old install folder is still present.
+- Added **Choose League folder** while waiting for League. A missing folder no longer blocks startup.
+- The app retries delayed account and settings lookups, waits for settings to load before offering to save a main setup, and recovers if the connection closes during login.
+
 ## [1.3.1] - 2026-12-11
 
 - Stopped syncing League's internal HUD mouse click bindings (`evtOnUIMouse1`, `evntHudMoveableSelect`), which collided with Danger Ping (`[Ctrl][Button 1]`) and triggered repeated hotkey warnings. Existing main setups drop those keys automatically.

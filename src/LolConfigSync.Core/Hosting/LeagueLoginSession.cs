@@ -43,6 +43,16 @@ internal sealed class LeagueLoginSession
         e.EventType != "Delete" && e.Data is JsonObject summoner && summoner["puuid"]?.GetValueKind() == JsonValueKind.String
             ? summoner["puuid"]!.GetValue<string>() : null;
 
+    // After a Delete, ignore stale REST data until REST also shows the logout. A later login
+    // can then be detected by polling even if its Create event never arrives.
+    public void ConfirmLoggedOut(CancellationToken generation)
+    {
+        lock (_gate)
+        {
+            if (_login?.Token == generation && string.IsNullOrEmpty(_puuid)) _known = false;
+        }
+    }
+
     public bool Confirm(string puuid, CancellationToken generation)
     {
         lock (_gate)

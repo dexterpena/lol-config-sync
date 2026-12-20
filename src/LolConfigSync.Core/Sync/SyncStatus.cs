@@ -8,6 +8,7 @@ public enum SyncState
     WaitingForClient,
     Connected,
     WaitingForIdle,
+    WaitingForSettings,
     Syncing,
     Synced,
     Error,

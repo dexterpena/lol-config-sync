@@ -42,7 +42,7 @@ Windows may show a SmartScreen warning the first time because the app isn't code
 
 ## How to use it
 
-1. Start LoL Config Sync, then open the League client and log into the account whose settings you like best.
+1. Open LoL Config Sync and League of Legends in either order. Log into the account whose settings you like best.
 2. When asked, choose **Use as main**. That account becomes your main account, and its settings become your main setup.
 3. That's it. Log into your other accounts and they get the same setup. The app lives in the tray. Closing the window keeps it running, and you quit from the tray icon.
 
@@ -131,6 +131,10 @@ In a `data` folder next to `LolConfigSync.exe`, so moving or copying the app fol
 | `log.txt` | Log, useful when reporting a bug |
 
 ## FAQ
+
+**Why does the app say "Waiting for League" when the client is open?**
+
+Make sure League of Legends itself is open and signed in. The Riot launcher alone does not load your League settings. The app checks again every two seconds. If it still cannot connect, click **Choose League folder** and select the folder containing `LeagueClient.exe`. You can do this without restarting either app. If that does not help, use **Open data folder** and check `log.txt` for connection errors. Never share League's `lockfile`, which contains a local password.
 
 **Can I get banned for this?**
 The app uses the League client's local interface and configuration files. It also reads the default hotkey table from your installed patch. That said, this is an unofficial tool, so use it at your own risk.

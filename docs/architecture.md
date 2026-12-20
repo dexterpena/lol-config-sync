@@ -24,7 +24,11 @@ build/package.ps1          builds the installer and portable zip
 
 ## Talking to the League client
 
-The League client runs a local HTTPS API, the "LCU API", on a random port. When it starts, it writes `lockfile` into its install folder (`name:pid:port:password:protocol`). `LcuConnectionWatcher` polls for that file every 2 seconds and opens it with full sharing, because the client keeps it open. When the file appears, `AppHost` connects:
+The League client runs a local HTTPS API, the "LCU API", on a random port. When it starts, it writes `lockfile` into its install folder (`name:pid:port:password:protocol`). `LcuConnectionWatcher` polls for that file every 2 seconds and opens it with full sharing, because the client keeps it open. While disconnected, the watcher checks running `LeagueClientUx` and `LeagueClient` paths, the saved folder, Riot's install metadata and the default folder. A failed connection in one folder does not block the other candidates. The active connection determines which Config folder is used for all file reads and writes.
+
+`AppHost` connects with a five-second WebSocket timeout. It checks the current account immediately and retries missing logins and pending settings readiness on subsequent polls. Completed syncs are not repeated on those polls. Socket closure cancels the login immediately, and the next poll finishes cleanup before reconnecting.
+
+Both transports connect directly over loopback.
 
 - `LcuHttpClient` makes REST calls to `https://127.0.0.1:<port>` with basic auth `riot:<password>`. The client's self-signed certificate is accepted only for that address.
 - `LcuEventStream` subscribes to every client event over the WebSocket (`[5, "OnJsonApiEvent"]`). `AppHost` keeps only the events the engine cares about and feeds them to it in order.
