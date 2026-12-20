@@ -75,7 +75,8 @@ public sealed class MainViewModel : ObservableObject
 
         Action<Exception> onError = e => shell.ShowError(e);
         SyncNowCommand = new RelayCommand(() => _host.Engine.PushMainSetupAsync(CancellationToken.None), () => HasAccount && HasMainSetup, onError);
-        MakeMainCommand = new RelayCommand(ConfirmMakeMainAsync, () => HasAccount && !IsMainAccount, onError);
+        MakeMainCommand = new RelayCommand(ConfirmMakeMainAsync, () => HasAccount && !IsMainAccount
+            && _host.Engine.Status.State != SyncState.WaitingForSettings, onError);
         UpdateMainCommand = new RelayCommand(ReviewAndUpdateMainAsync, () => HasAccount && HasMainSetup && !IsMainAccount, onError);
         UndoMainUpdateCommand = new RelayCommand(UndoMainUpdateAsync, () => _undoFromPuuid is not null, onError);
         _undoTimer = new DispatcherTimer(UndoWindow, DispatcherPriority.Normal, (_, _) => HideUndo(), dispatcher);
@@ -88,6 +89,7 @@ public sealed class MainViewModel : ObservableObject
             OnError: onError);
         EditCommand = new RelayCommand(() => { shell.ShowEditor(); ReloadSettings(); }, () => HasMainSetup);
         BackupsCommand = new RelayCommand(shell.ShowBackups);
+        ChooseLeagueFolderCommand = new RelayCommand(shell.ChooseLeagueFolder);
         OpenDataFolderCommand = new RelayCommand(() => shell.OpenFolder(_store.RootDir));
         _shell = shell;
         CheckForUpdatesCommand = new RelayCommand(() => CheckForUpdatesAsync(userAsked: true), () => !IsUpdating, onError);
@@ -116,6 +118,7 @@ public sealed class MainViewModel : ObservableObject
     public ICommand UpdateMainCommand { get; }
     public ICommand EditCommand { get; }
     public ICommand BackupsCommand { get; }
+    private ICommand ChooseLeagueFolderCommand { get; }
     public ICommand OpenDataFolderCommand { get; }
 
     /// <summary>Where the main setup, settings and backups are stored.</summary>
@@ -255,7 +258,7 @@ public sealed class MainViewModel : ObservableObject
 
     public string AccountDetail => _host.Engine.Status.Account is { } a
         ? (a.SummonerLevel > 0 ? $"Level {a.SummonerLevel}" : "Logged in")
-        : _host.Engine.Status.State == SyncState.WaitingForClient ? "The League client isn't open" : "Log into the League client";
+        : _host.Engine.Status.State == SyncState.WaitingForClient ? "Looking for the League client" : "Log into the League client";
 
     /// <summary>First letter of the Riot ID, shown until (or instead of) the profile icon.</summary>
     public string AccountInitial => _host.Engine.Status.Account?.RiotId is { Length: > 0 } id ? id[..1].ToUpperInvariant() : "?";
@@ -370,6 +373,13 @@ public sealed class MainViewModel : ObservableObject
         var status = _host.Engine.Status;
         var riotId = status.Account?.RiotId ?? "this account";
         var syncNow = new ActionViewModel("_Sync now", SyncNowCommand, "Apply your main setup to this account again");
+        if (status.State == SyncState.WaitingForClient && !AppDataStore.IsSandboxed)
+        {
+            PrimaryAction = new ActionViewModel("_Choose League folder...", ChooseLeagueFolderCommand,
+                "Choose the folder containing LeagueClient.exe if automatic detection hasn't found it");
+            SecondaryAction = null;
+            return;
+        }
         if (status.Account is not null && !HasMainSetup)
         {
             PrimaryAction = new ActionViewModel("_Make main", MakeMainCommand, $"Use {riotId}'s settings as the setup every account gets");
@@ -691,6 +701,7 @@ public interface IAppShell
 
     /// <summary>Lets the user pick which differences to copy into main. Null when they cancel.</summary>
     IReadOnlyCollection<DiffItem>? ShowReviewChanges(MainUpdatePreview preview);
+    void ChooseLeagueFolder();
     void OpenFolder(string path);
     void ShowMessage(string title, string message);
     void Notify(string message);

@@ -63,6 +63,8 @@ public sealed class LcuHttpClient : ILcuClient, IDisposable
     /// <summary>The League client uses a self-signed certificate; accept it only for loopback.</summary>
     private static SocketsHttpHandler CreateLoopbackHandler() => new()
     {
+        UseProxy = false,
+        AllowAutoRedirect = false,
         SslOptions = new SslClientAuthenticationOptions
         {
             RemoteCertificateValidationCallback = (sender, _, _, errors) =>

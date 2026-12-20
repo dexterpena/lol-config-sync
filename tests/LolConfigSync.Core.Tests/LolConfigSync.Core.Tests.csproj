@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\..\src\LolConfigSync.Core\LolConfigSync.Core.csproj" />
   </ItemGroup>
 

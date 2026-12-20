@@ -44,13 +44,6 @@ public partial class App : Application, IAppShell
             args.Handled = true;
         };
 
-        var installDir = ResolveInstallDir();
-        if (installDir is null)
-        {
-            Quit();
-            return;
-        }
-
         var settings = _store.LoadSettings();
         if (!AppDataStore.IsSandboxed && Environment.ProcessPath is { } exe)
         {
@@ -58,7 +51,7 @@ public partial class App : Application, IAppShell
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { FileLog.Error("Startup registration failed", ex); }
         }
 
-        _host = new AppHost(_store, installDir, TimeProvider.System, connect: !AppDataStore.IsSandboxed);
+        _host = new AppHost(_store, settings.InstallDirOverride, TimeProvider.System, connect: !AppDataStore.IsSandboxed);
         _host.Engine.FirstRunPrompt = (account, cancel) => Dispatcher.InvokeAsync(() => HexDialog.Show(_window,
             "Use this account as your main setup?",
             $"{account.RiotId}'s keybinds, interface, camera and sound settings become the setup every account gets. " +
@@ -80,38 +73,19 @@ public partial class App : Application, IAppShell
         if (startInTray && !AppDataStore.IsSandboxed) await _vm.CheckAutomaticallyAsync(inTray: true);
     }
 
-    private string? ResolveInstallDir()
+    public void ChooseLeagueFolder()
     {
+        var picker = new OpenFolderDialog { Title = "Choose the League of Legends folder containing LeagueClient.exe" };
+        if (picker.ShowDialog(_window) != true) return;
+        if (!LeagueInstallLocator.IsLeagueInstall(picker.FolderName))
+        {
+            ShowMessage("That isn't the League folder", "Choose the League of Legends folder containing LeagueClient.exe.");
+            return;
+        }
         var settings = _store.LoadSettings();
-        var dir = settings.InstallDirOverride is { } custom && LeagueInstallLocator.IsLeagueInstall(custom)
-            ? custom
-            : LeagueInstallLocator.LocateOnThisMachine();
-        if (dir is not null) return dir;
-
-        if (!HexDialog.Show(null, "Where is League installed?",
-                "League of Legends wasn't found in its usual place. Choose the League of Legends folder (the one with LeagueClient.exe in it).",
-                "Choose folder", "Quit"))
-        {
-            return null;
-        }
-
-        while (true)
-        {
-            var picker = new OpenFolderDialog { Title = "Choose the League of Legends folder" };
-            if (picker.ShowDialog() != true) return null;
-            if (LeagueInstallLocator.IsLeagueInstall(picker.FolderName))
-            {
-                settings.InstallDirOverride = picker.FolderName;
-                _store.SaveSettings(settings);
-                return picker.FolderName;
-            }
-            if (!HexDialog.Show(null, "That isn't the League folder",
-                    "The folder needs to contain LeagueClient.exe. It's usually called \"League of Legends\" inside \"Riot Games\".",
-                    "Try again", "Quit"))
-            {
-                return null;
-            }
-        }
+        settings.InstallDirOverride = picker.FolderName;
+        _store.SaveSettings(settings);
+        _host?.PreferInstall(picker.FolderName);
     }
 
     private void CreateTray()

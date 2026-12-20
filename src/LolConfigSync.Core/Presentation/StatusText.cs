@@ -23,15 +23,18 @@ public static class StatusText
         return status.State switch
         {
             SyncState.WaitingForClient => new(StatusTone.Offline, "Waiting for League",
-                "Open the League client and log in. Your setup syncs automatically."),
+                "Open League of Legends and log in. If League is already open, check the League folder."),
 
             SyncState.Connected when riotId is null => new(StatusTone.Waiting, "Log into an account",
                 "Your setup syncs as soon as you log in."),
 
             SyncState.Connected when !hasMainSetup => new(StatusTone.Waiting, "Pick your main setup",
-                $"Choose \"Use this account as main\" to save {riotId}'s settings as the setup every account gets."),
+                $"Choose \"Make main\" to save {riotId}'s settings as the setup every account gets."),
 
             SyncState.Connected => new(StatusTone.Waiting, $"Connected to {riotId}", "Getting ready to sync."),
+
+            SyncState.WaitingForSettings => new(StatusTone.Waiting, "Loading League settings",
+                $"Waiting for League to finish loading {riotId}'s settings."),
 
             SyncState.WaitingForIdle => new(StatusTone.Waiting, "Waiting for your game to end",
                 $"Your setup syncs to {riotId} when you're back in the client."),

@@ -62,7 +62,7 @@ public sealed class LeagueGateway(ILcuClient lcu, string? configDir = null) : IL
         o[key]?.GetValueKind() == System.Text.Json.JsonValueKind.Number ? o[key]!.GetValue<T>() : default;
 
     public async Task<string> GetGameflowPhaseAsync(CancellationToken ct = default) =>
-        (await lcu.GetAsync(GameflowPhase, ct).ConfigureAwait(false))?.GetValue<string>() ?? "None";
+        (await lcu.GetAsync(GameflowPhase, ct).ConfigureAwait(false))?.GetValue<string>() ?? "Unknown";
 
     /// <summary>A missing endpoint counts as ready, so an older or newer client never blocks syncing forever.</summary>
     public async Task<bool> IsGameSettingsReadyAsync(CancellationToken ct = default) =>

@@ -9,6 +9,7 @@ public class LockfileInfoTests
     {
         Assert.True(LockfileInfo.TryParse("LeagueClient:1234:54321:abcPW:https", out var info));
         Assert.Equal(new LockfileInfo(1234, 54321, "abcPW", "https"), info);
+        Assert.DoesNotContain("abcPW", info.ToString());
     }
 
     [Theory]

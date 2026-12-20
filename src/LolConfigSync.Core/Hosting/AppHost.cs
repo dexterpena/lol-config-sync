@@ -27,132 +27,106 @@ public sealed class AppHost : IAsyncDisposable
     private sealed record ReceivedEvent(LcuEvent Event, LeagueLoginSession Session, CancellationToken Login);
     private readonly Channel<ReceivedEvent> _events = Channel.CreateUnbounded<ReceivedEvent>(new UnboundedChannelOptions { SingleReader = true });
     private readonly CancellationTokenSource _cts = new();
-    private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private LcuHttpClient? _http;
     private LeagueGateway? _gateway;
     private LcuEventStream? _stream;
     private Task? _eventLoop;
-    private bool _readOnlyChecked;
+    private string? _readOnlyChecked;
+    private volatile string? _preferredDir;
 
     private readonly bool _connect;
 
     /// <param name="connect">False for a sandboxed run: never connect to the League client or touch its files.</param>
-    public AppHost(AppDataStore store, string installDir, TimeProvider time, bool connect = true)
+    public AppHost(AppDataStore store, string? installDir, TimeProvider time, bool connect = true)
+        : this(store, installDir, time, connect, LeagueInstallLocator.FindInstalls) { }
+
+    internal AppHost(AppDataStore store, string? installDir, TimeProvider time, bool connect,
+        Func<string?, IEnumerable<string>> findInstalls)
     {
         _store = store;
         _connect = connect;
-        InstallDir = installDir;
-        var configDir = Path.Combine(installDir, "Config");
-        Engine = new SyncEngine(new GameCfgVideoFile(Path.Combine(configDir, "game.cfg")), store, time);
-        _watcher = new LcuConnectionWatcher(installDir, time, TryConnectAsync);
-        _watcher.Disconnected += () => _ = HandleDisconnectAsync();
+        _preferredDir = installDir;
+        var video = new GameCfgVideoFile(() => Path.Combine(
+            InstallDir ?? throw new InvalidOperationException("League is disconnected."), "Config", "game.cfg"));
+        Engine = new SyncEngine(video, store, time);
+        _watcher = new LcuConnectionWatcher(() => findInstalls(_preferredDir), time,
+            TryConnectAsync, CloseConnectionAsync, () => Engine.RetryPendingLoginAsync(_cts.Token));
     }
 
+    internal Task LastPoll => _watcher.LastPoll;
     public SyncEngine Engine { get; }
-    public string InstallDir { get; }
+    public string? InstallDir { get; private set; }
+
+    public void PreferInstall(string dir) => _preferredDir = dir;
 
     public Task StartAsync()
     {
-        FileLog.Info($"Starting; League install at {InstallDir}{(_connect ? "" : " (sandbox: not connecting)")}");
+        FileLog.Info(_connect ? "Starting League client detection" : "Starting in sandbox mode");
         _eventLoop = Task.Run(() => PumpEventsAsync(_cts.Token));
         if (_connect) _watcher.Start();
         return Task.CompletedTask;
     }
 
-    private async Task<bool> TryConnectAsync(LockfileInfo lockfile)
+    private async Task<bool> TryConnectAsync(string dir, LockfileInfo lockfile)
     {
-        await _connectionLock.WaitAsync().ConfigureAwait(false);
+        if (_cts.IsCancellationRequested) return false;
+        // The authenticated socket can be ready before the gameflow and summoner plugins.
+        var stream = new LcuEventStream(lockfile);
+        var session = new LeagueLoginSession();
+        stream.Received += e =>
+        {
+            if (IsRelevant(e.Uri)) _events.Writer.TryWrite(new(e, session, session.Observe(e)));
+        };
+        stream.Closed += () =>
+        {
+            session.Close();
+            _watcher.MarkDisconnected();
+        };
         try
         {
-            await CloseConnectionAsync().ConfigureAwait(false);
-
-            var http = new LcuHttpClient(lockfile);
-            var gateway = new LeagueGateway(http, Path.Combine(InstallDir, "Config"));
-            try
-            {
-                await gateway.GetGameflowPhaseAsync(_cts.Token).ConfigureAwait(false); // probe: stale lockfiles fail here
-            }
-            catch (Exception e) when (e is HttpRequestException or LcuException or TaskCanceledException)
-            {
-                http.Dispose();
-                return false;
-            }
-
-            var stream = new LcuEventStream(lockfile);
-            var session = new LeagueLoginSession();
-            stream.Received += e =>
-            {
-                if (IsRelevant(e.Uri)) _events.Writer.TryWrite(new(e, session, session.Observe(e)));
-            };
-            stream.Closed += () =>
-            {
-                session.Close();
-                OnStreamClosed(stream);
-            };
-            try
-            {
-                await stream.ConnectAsync(_cts.Token).ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is System.Net.WebSockets.WebSocketException or HttpRequestException or TaskCanceledException)
-            {
-                FileLog.Error("WebSocket connect failed", e);
-                await stream.DisposeAsync().ConfigureAwait(false);
-                http.Dispose();
-                return false;
-            }
-
-            _http = http;
-            _gateway = gateway;
-            _stream = stream;
-            FileLog.Info($"Connected to League client on port {lockfile.Port}");
-            FixReadOnlySettingsOnce();
-
-            try
-            {
-                await Engine.OnConnectedAsync(gateway, session, _cts.Token).ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                FileLog.Error("Initial sync failed", e);
-            }
-            return true;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            await stream.ConnectAsync(timeout.Token).ConfigureAwait(false);
         }
-        finally
+        catch (Exception e) when (e is System.Net.WebSockets.WebSocketException or HttpRequestException
+            or OperationCanceledException or IOException)
         {
-            _connectionLock.Release();
+            session.Close();
+            await stream.DisposeAsync().ConfigureAwait(false);
+            if (!_cts.IsCancellationRequested)
+                _watcher.ReportFailure($"Cannot connect to League in {dir} on port {lockfile.Port} ({e.GetType().Name}). Retrying.");
+            return false;
         }
-    }
 
-    private void OnStreamClosed(LcuEventStream stream)
-    {
-        if (!ReferenceEquals(stream, _stream) || _cts.IsCancellationRequested) return;
-        FileLog.Info("League client connection closed");
-        _watcher.MarkDisconnected();
-        _ = HandleDisconnectAsync();
-    }
-
-    private async Task HandleDisconnectAsync()
-    {
-        await _connectionLock.WaitAsync().ConfigureAwait(false);
+        _stream = stream;
+        InstallDir = dir;
+        _http = new LcuHttpClient(lockfile);
+        _gateway = new LeagueGateway(_http, Path.Combine(dir, "Config"));
+        FileLog.Info($"Connected to League in {dir} on port {lockfile.Port}");
+        FixReadOnlySettingsOnce(dir);
         try
         {
-            await Engine.OnDisconnectedAsync().ConfigureAwait(false);
-            await CloseConnectionAsync().ConfigureAwait(false);
+            await Engine.OnConnectedAsync(_gateway, session, _cts.Token).ConfigureAwait(false);
         }
-        finally
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
+        catch (Exception e)
         {
-            _connectionLock.Release();
+            FileLog.Error("Initial sync failed", e);
         }
+        return true;
     }
 
     private async Task CloseConnectionAsync()
     {
-        var stream = _stream;
+        if (_stream is null) return;
+        await Engine.OnDisconnectedAsync().ConfigureAwait(false);
+        await _stream.DisposeAsync().ConfigureAwait(false);
         _stream = null;
-        if (stream is not null) await stream.DisposeAsync().ConfigureAwait(false);
         _gateway = null;
         _http?.Dispose();
         _http = null;
+        InstallDir = null;
+        FileLog.Info("League client connection closed");
     }
 
     /// <summary>The logged-in account's profile icon from the client, or null when not connected or unavailable.</summary>
@@ -180,7 +154,7 @@ public sealed class AppHost : IAsyncDisposable
                 {
                     await Engine.HandleObservedEventAsync(e.Event, e.Session, e.Login, ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     FileLog.Error($"Handling {e.Event.Uri} failed", ex);
                 }
@@ -190,11 +164,11 @@ public sealed class AppHost : IAsyncDisposable
     }
 
     /// <summary>Undo the common "make PersistedSettings.json read-only" workaround, keeping a copy.</summary>
-    private void FixReadOnlySettingsOnce()
+    private void FixReadOnlySettingsOnce(string dir)
     {
-        if (_readOnlyChecked) return;
-        _readOnlyChecked = true;
-        var path = Path.Combine(InstallDir, "Config", "PersistedSettings.json");
+        if (_readOnlyChecked == dir) return;
+        _readOnlyChecked = dir;
+        var path = Path.Combine(dir, "Config", "PersistedSettings.json");
         try
         {
             if (!File.Exists(path) || !new FileInfo(path).IsReadOnly) return;
@@ -216,11 +190,11 @@ public sealed class AppHost : IAsyncDisposable
     {
         await _cts.CancelAsync().ConfigureAwait(false);
         _watcher.Dispose();
+        await _watcher.LastPoll.ConfigureAwait(false);
         _events.Writer.TryComplete();
         if (_eventLoop is not null) await _eventLoop.ConfigureAwait(false);
         await CloseConnectionAsync().ConfigureAwait(false);
         Engine.Dispose();
         _cts.Dispose();
-        _connectionLock.Dispose();
     }
 }

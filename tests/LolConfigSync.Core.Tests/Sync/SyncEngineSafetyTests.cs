@@ -248,6 +248,95 @@ public sealed class SyncEngineSafetyTests : IDisposable
 
     // Important 6
     [Fact]
+    public async Task Poll_recovers_a_missed_login_then_waits_for_readiness_and_pushes_only_once()
+    {
+        _h.SeedMainSetup();
+        var gw = new FakeLeagueGateway { SettingsReady = false };
+        await _h.Engine.OnConnectedAsync(gw, default);
+        await _h.Engine.RetryPendingLoginAsync(default);
+        Assert.Null(_h.Engine.Status.Account);
+        gw.SwitchAccount(Alt, AltState());
+        await _h.Engine.RetryPendingLoginAsync(default);
+        Assert.Equal(Alt, _h.Engine.Status.Account);
+        Assert.Equal(SyncState.WaitingForSettings, _h.Engine.Status.State);
+        Assert.Empty(gw.Calls);
+        gw.SettingsReady = true;
+        await _h.Engine.RetryPendingLoginAsync(default);
+        Assert.Equal(SyncState.Synced, _h.Engine.Status.State);
+        Assert.NotEmpty(gw.Calls);
+        var calls = gw.Calls.Count;
+        await _h.Engine.RetryPendingLoginAsync(default);
+        await _h.Engine.HandleLcuEventAsync(Event(LeagueGateway.GameSettingsReady, JsonValue.Create(true)), default);
+        Assert.Equal(calls, gw.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Poll_never_adopts_a_stale_account_after_logout_or_disconnect()
+    {
+        var gw = new FakeLeagueGateway(Main, MainState());
+        await _h.Engine.OnConnectedAsync(gw, default);
+        await _h.Engine.HandleLcuEventAsync(Event(LeagueGateway.CurrentSummoner, null, "Delete"), default);
+        await _h.Engine.RetryPendingLoginAsync(default);
+        Assert.Null(_h.Engine.Status.Account);
+        gw.SwitchAccount(null, AltState());
+        await _h.Engine.RetryPendingLoginAsync(default);
+        gw.SwitchAccount(Alt, AltState());
+        await _h.Engine.RetryPendingLoginAsync(default);
+        Assert.Equal(Alt, _h.Engine.Status.Account);
+        await _h.Engine.OnDisconnectedAsync();
+        await _h.Engine.RetryPendingLoginAsync(default);
+        Assert.Null(_h.Engine.Status.Account);
+    }
+
+    [Fact]
+    public async Task Poll_does_not_push_to_a_different_account_when_login_changes_during_loading()
+    {
+        _h.SeedMainSetup();
+        var gw = new FakeLeagueGateway(Alt, AltState()) { SettingsReady = false };
+        await _h.Engine.OnConnectedAsync(gw, default);
+        gw.SwitchAccount(Main, MainState());
+        gw.SettingsReady = true;
+        await _h.Engine.RetryPendingLoginAsync(default);
+        Assert.Empty(gw.Calls);
+        Assert.Empty(_h.Store.ListBackups());
+    }
+
+    [Fact]
+    public async Task Prompt_is_deferred_if_a_game_starts_before_the_answer()
+    {
+        var gw = new FakeLeagueGateway(Main, MainState());
+        var answer = new TaskCompletionSource<bool>();
+        _h.Engine.FirstRunPrompt = (_, _) => answer.Task;
+        await _h.Engine.OnConnectedAsync(gw, default);
+        gw.Phase = "InProgress";
+        answer.SetResult(true);
+        await _h.Engine.PendingPrompt;
+        Assert.Null(_h.Store.LoadMainSetup());
+        Assert.Equal(SyncState.WaitingForIdle, _h.Engine.Status.State);
+        gw.Phase = "Lobby";
+        await _h.Engine.RetryPendingLoginAsync(default);
+        await _h.Engine.PendingPrompt;
+        Assert.Equal(Main.Puuid, _h.Store.LoadMainSetup()!.CapturedFromPuuid);
+    }
+
+    [Fact]
+    public async Task First_run_does_not_capture_before_settings_are_ready()
+    {
+        var gw = new FakeLeagueGateway(Main, MainState()) { SettingsReady = false };
+        var asked = 0;
+        _h.Engine.FirstRunPrompt = (_, _) => { asked++; return Task.FromResult(true); };
+        await _h.Engine.OnConnectedAsync(gw, default);
+        await _h.Engine.PendingPrompt;
+        Assert.Equal(0, asked);
+        Assert.Null(_h.Store.LoadMainSetup());
+        gw.SettingsReady = true;
+        await _h.Engine.HandleLcuEventAsync(Event(LeagueGateway.GameSettingsReady, JsonValue.Create(true)), default);
+        await _h.Engine.PendingPrompt;
+        Assert.Equal(1, asked);
+        Assert.NotNull(_h.Store.LoadMainSetup());
+    }
+
+    [Fact]
     public async Task First_run_prompt_waits_until_out_of_game()
     {
         var gw = new FakeLeagueGateway(Main, MainState()) { Phase = "InProgress" };

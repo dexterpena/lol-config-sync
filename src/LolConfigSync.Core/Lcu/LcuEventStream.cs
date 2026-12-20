@@ -15,6 +15,7 @@ public sealed class LcuEventStream(LockfileInfo lockfile) : IAsyncDisposable
 
     public async Task ConnectAsync(CancellationToken ct)
     {
+        _socket.Options.Proxy = null;
         _socket.Options.SetRequestHeader("Authorization", LcuHttpClient.BasicAuth(lockfile).ToString());
         _socket.Options.RemoteCertificateValidationCallback = (_, _, _, _) => true; // URI below is always loopback
         _socket.Options.AddSubProtocol("wamp");

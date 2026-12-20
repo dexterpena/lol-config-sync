@@ -2,25 +2,27 @@ using LolConfigSync.Core.Lcu;
 
 namespace LolConfigSync.Core.Hosting;
 
-/// <summary>
-/// Polls the League install dir for <c>lockfile</c>. Calls <c>tryConnect</c> when a new lockfile
-/// appears (retrying on the next poll if that fails, e.g. a stale file after a crash) and raises
-/// <see cref="Disconnected"/> when it goes away or changes.
-/// </summary>
-public sealed class LcuConnectionWatcher(string installDir, TimeProvider time, Func<LockfileInfo, Task<bool>> tryConnect) : IDisposable
+/// <summary>Serializes discovery, connection, login retries and cleanup. Only scan for installs while offline.</summary>
+public sealed class LcuConnectionWatcher(
+    Func<IEnumerable<string>> findInstalls, TimeProvider time, Func<string, LockfileInfo, Task<bool>> tryConnect,
+    Func<Task> disconnect, Func<Task> refresh) : IDisposable
 {
-    public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+    public LcuConnectionWatcher(string installDir, TimeProvider time, Func<LockfileInfo, Task<bool>> tryConnect)
+        : this(() => [installDir], time, (_, info) => tryConnect(info), () => Task.CompletedTask, () => Task.CompletedTask) { }
 
-    private readonly string _lockfilePath = Path.Combine(installDir, "lockfile");
-    private readonly object _gate = new();
-    private ITimer? _timer;
-    private string? _connectedContent;
-    private bool _polling;
-
-    public bool IsConnected { get; private set; }
     public event Action? Disconnected;
 
-    /// <summary>The most recent poll (for tests).</summary>
+    public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+
+    private readonly object _gate = new();
+    private ITimer? _timer;
+    private volatile string? _connectedDir;
+    private LockfileInfo? _connectedInfo;
+    private volatile bool _dropped;
+    private string? _lastFailure;
+
+    public bool IsConnected => _connectedDir is not null && !_dropped;
+
     internal Task LastPoll { get; private set; } = Task.CompletedTask;
 
     public void Start()
@@ -29,69 +31,87 @@ public sealed class LcuConnectionWatcher(string installDir, TimeProvider time, F
         Poll();
     }
 
-    /// <summary>The connection dropped while the lockfile stayed; reconnect on the next poll.</summary>
-    public void MarkDisconnected()
-    {
-        lock (_gate)
-        {
-            IsConnected = false;
-            _connectedContent = null;
-        }
-    }
+    // Can arrive even before tryConnect returns. Only the next connection attempt clears this flag.
+    public void MarkDisconnected() => _dropped = true;
 
     private void Poll()
     {
         lock (_gate)
         {
-            if (_polling) return;
-            _polling = true;
+            if (_timer is null || !LastPoll.IsCompleted) return;
+            LastPoll = Task.Run(PollAsync);
         }
-        LastPoll = PollAsync();
     }
 
     private async Task PollAsync()
     {
         try
         {
-            var content = ReadLockfile();
-            if (content == _connectedContent && IsConnected) return;
-
-            if (IsConnected)
+            if (_connectedDir is { } current)
             {
-                MarkDisconnected();
+                if (!_dropped && ReadLockfile(current) == _connectedInfo)
+                {
+                    await refresh().ConfigureAwait(false);
+                    _lastFailure = null;
+                    return;
+                }
+
+                _connectedDir = null;
+                _connectedInfo = null;
+                await disconnect().ConfigureAwait(false);
                 Disconnected?.Invoke();
             }
 
-            if (content is null || !LockfileInfo.TryParse(content, out var info)) return;
-            if (await tryConnect(info).ConfigureAwait(false))
+            foreach (var dir in findInstalls())
             {
-                lock (_gate)
-                {
-                    IsConnected = true;
-                    _connectedContent = content;
-                }
+                if (ReadLockfile(dir) is not { } info) continue;
+                _dropped = false;
+                if (!await tryConnect(dir, info).ConfigureAwait(false)) continue;
+                _connectedInfo = info;
+                _connectedDir = dir;
+                _lastFailure = null;
+                return;
             }
         }
-        finally
+        catch (Exception e)
         {
-            lock (_gate) _polling = false;
+            // A transient process, file or API error must not stop discovery or flood the log.
+            var reason = e is LcuException api ? $"HTTP {api.StatusCode} for {api.Path}" : e.GetType().Name;
+            ReportFailure($"League detection failed ({reason}). Retrying.");
         }
     }
 
-    private string? ReadLockfile()
+    private LockfileInfo? ReadLockfile(string dir)
     {
         try
         {
-            // The client keeps the lockfile open; share everything so we never block it.
-            using var stream = new FileStream(_lockfilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = new FileStream(Path.Combine(dir, "lockfile"), FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream);
-            return reader.ReadToEnd();
+            if (LockfileInfo.TryParse(reader.ReadToEnd(), out var info)) return info;
+            ReportFailure($"Incomplete League lockfile in {dir}. Retrying.");
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return null;
+            ReportFailure($"Cannot read League lockfile in {dir} ({e.GetType().Name}). Retrying.");
         }
+        return null;
     }
 
-    public void Dispose() => _timer?.Dispose();
+    internal void ReportFailure(string message)
+    {
+        if (message == _lastFailure) return;
+        FileLog.Error(message);
+        _lastFailure = message;
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _timer?.Dispose();
+            _timer = null;
+        }
+    }
 }

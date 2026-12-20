@@ -43,6 +43,13 @@ public class LeagueGatewayTests
         Assert.Null(await Gateway.GetCurrentAccountAsync());
 
     [Fact]
+    public async Task Empty_gameflow_during_startup_does_not_count_as_idle()
+    {
+        _lcu.Responses[LeagueGateway.GameflowPhase] = "null";
+        Assert.DoesNotContain(await Gateway.GetGameflowPhaseAsync(), LolConfigSync.Core.Sync.SyncEngine.IdlePhases);
+    }
+
+    [Fact]
     public async Task Gameflow_phase_is_unquoted()
     {
         _lcu.Responses["/lol-gameflow/v1/gameflow-phase"] = "\"Lobby\"";
