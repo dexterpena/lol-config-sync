@@ -51,10 +51,14 @@ public sealed class SetupSnapshot : IJsonOnDeserialized
         // preferences here. Missing fields must be learned from main, never from an alt.
         foreach (var (category, group) in ClientPreferences.Groups)
         {
-            if (ClientSettings[category]?["data"] is not JsonObject old) continue;
+            if (ClientSettings[category] is not JsonObject setting || setting["data"] is not JsonObject old) continue;
             var data = new JsonObject();
             group.CopyStored(old, data);
-            ClientSettings[category]!["data"] = data;
+            setting["data"] = data;
+            // Older captures kept version 0 for the same role-to-champion map the gateway reads as v1.
+            if (category == "lol-champ-select" && data["favorites"] is JsonObject &&
+                setting["schemaVersion"] is JsonValue version && version.TryGetValue<int>(out var v) && v == 0)
+                setting["schemaVersion"] = 1;
         }
     }
 

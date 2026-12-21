@@ -45,6 +45,32 @@ public sealed class SyncEnginePushTests : IDisposable
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task Legacy_champ_select_favorites_sync_only_when_needed_and_supported(int accountVersion, bool alreadyMatches)
+    {
+        const string category = "lol-champ-select";
+        _h.SeedMainSetup(s => s.ClientSettings[category] = Obj("""{"data":{"favorites":{"middle":[1,2]}},"schemaVersion":0}"""));
+        var gw = AltGateway();
+        var current = Obj("""{"data":{"favorites":{"middle":[1,2]}}}""");
+        if (!alreadyMatches) current["data"]!["favorites"]!["jungle"] = new JsonArray(3);
+        current["schemaVersion"] = accountVersion;
+        gw.State.Client[category] = current;
+
+        await _h.Engine.OnConnectedAsync(gw, default);
+
+        var backup = Assert.Single(_h.Store.ListBackups(), b => !b.IsOriginal && b.Puuid == Alt.Puuid);
+        Assert.True(JsonNode.DeepEquals(current, _h.Store.LoadBackup(backup.Path).ClientSettings[category]));
+        Assert.Equal(accountVersion == 1 && !alreadyMatches, gw.Calls.Contains($"PATCH client {category}"));
+        Assert.Equal(accountVersion > 1, _h.Engine.Status.Warnings.Any(w => w.Contains(category)));
+        var result = gw.State.Client[category];
+        Assert.Equal(accountVersion, result["schemaVersion"]!.GetValue<int>());
+        Assert.True(JsonNode.DeepEquals(accountVersion == 1 ? Obj("""{"middle":[1,2]}""") : current["data"]!["favorites"],
+            result["data"]!["favorites"]));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Party_preferences_do_not_downgrade_newer_account_schema(bool alreadyMatches)

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 The release workflow uses each version's section below as that release's notes on GitHub.
 
+## [1.3.3] - 2026-12-21
+
+- Fixed a “different preference format” warning that prevented older main setups from syncing champion-select favorites. Syncing can now replace extra favorites on other accounts. Their previous favorites are saved in **Backups** before sync.
+
 ## [1.3.2] - 2026-12-19
 
 - Open League and LoL Config Sync in either order. The app looks for the running client again after startup and reconnects after a restart, even if an old install folder is still present.
