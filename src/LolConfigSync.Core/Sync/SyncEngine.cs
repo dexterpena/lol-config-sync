@@ -7,6 +7,7 @@ using LolConfigSync.Core.Lcu;
 using LolConfigSync.Core.League;
 using LolConfigSync.Core.Model;
 using LolConfigSync.Core.Storage;
+using static LolConfigSync.Core.Model.InputNormalizer;
 
 namespace LolConfigSync.Core.Sync;
 
@@ -50,6 +51,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     private string? _pushedPuuid;
     private DateTimeOffset _pushCompletedAt;
     private readonly HashSet<SyncSection> _pushedSections = [];
+    private HashSet<SettingKey> _skippedModeShortcuts = [];
     private IReadOnlyCollection<string> _capturableClientCategories = [];
     private int? _runeCapacityShortfall;
 
@@ -665,6 +667,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         SectionMap.SeparateGraphics(game);
         var input = Effective(SettingsKind.Input);
         var currentInput = (JsonObject)backup.InputSettings.DeepClone();
+        var skippedModeShortcuts = SettingsFilter.SkipConflictingModeShortcuts(input, currentInput);
         if (backup.HasChampionBindings) InputNormalizer.AddInherited(currentInput, input);
         var inputChanges = SettingsDiff.Changes(input, currentInput);
         var gameOk = !Skipped(SnapshotPart.Game, "Game settings") && game.Count > 0
@@ -764,7 +767,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         }
 
         ct.ThrowIfCancellationRequested(); // the client went away mid-push: don't report success
-        MarkPushed(account, pushed, capturableClientCategories, shortfallCapacity);
+        MarkPushed(account, pushed, capturableClientCategories, shortfallCapacity, skippedModeShortcuts);
         if (!restoring && IsMainAccount(account)) await RefreshMainFromAccountAsync(gateway, account, backup, warnings, ct).ConfigureAwait(false);
         if (restoring) SetAccountState(account, AccountSyncState.OwnSettings);
         else SetAccountState(account, AccountSyncState.Synced, time.GetUtcNow());
@@ -905,19 +908,6 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         return cmp <= 0 ? (a, b) : (b, a);
     }
 
-    private static List<(string Raw, string Normalized)> HotkeyChords(JsonNode? node)
-    {
-        if (node?.GetValueKind() != JsonValueKind.String) return [];
-        var result = new List<(string, string)>();
-        foreach (var part in node.GetValue<string>().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (string.Equals(part, InputNormalizer.Unbound, StringComparison.OrdinalIgnoreCase)) continue;
-            var normalized = string.Concat(part.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
-            if (normalized.Length > 0) result.Add((part, normalized));
-        }
-        return result;
-    }
-
     /// <summary>
     /// Replaces the account's pages, leaving <paramref name="reservedSlots"/> empty (any tool page is cleared to free
     /// its slot; the tool recreates it in champ select). Returns the usable slot count when not all pages fit.
@@ -939,12 +929,14 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
     }
 
     private void MarkPushed(Account account, IEnumerable<SyncSection> sections,
-        IReadOnlyCollection<string> capturableClientCategories, int? runeShortfallCapacity)
+        IReadOnlyCollection<string> capturableClientCategories, int? runeShortfallCapacity,
+        HashSet<SettingKey>? skippedModeShortcuts = null)
     {
         _pushedPuuid = account.Puuid;
         _pushCompletedAt = time.GetUtcNow();
         _pushedSections.Clear();
         _pushedSections.UnionWith(sections);
+        _skippedModeShortcuts = skippedModeShortcuts ?? [];
         _capturableClientCategories = capturableClientCategories;
         _pendingClient.IntersectWith(capturableClientCategories);
         _runeCapacityShortfall = runeShortfallCapacity;
@@ -974,6 +966,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             {
                 if (kind is SettingsKind.Game or SettingsKind.Input && !SectionMap.IsSyncableExtra(section, name)) continue;
                 var key = new SettingKey(kind, section, name);
+                if (_skippedModeShortcuts.Contains(key)) continue;
                 var own = overrides.Has(puuid, key);
                 if (!own && (!settings.IsEnabled(group) || settings.IsExcluded(key))) continue;
                 var pending = own ? _pendingOwn : _pendingValues;
@@ -1194,7 +1187,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
             foreach (var (name, value) in values)
             {
                 var key = new SettingKey(kind, section, name);
-                if (settings.IsExcluded(key) || overrides.Has(account.Puuid, key)) continue;
+                if (_skippedModeShortcuts.Contains(key) || settings.IsExcluded(key) || overrides.Has(account.Puuid, key)) continue;
                 if (target[section] is JsonObject saved && saved.ContainsKey(name) && JsonNode.DeepEquals(saved[name], value)) continue;
                 if (target[section] is not JsonObject destination)
                 {
@@ -1399,6 +1392,7 @@ public sealed class SyncEngine(IVideoSettingsFile video, AppDataStore store, Tim
         _account = null;
         _pushedPuuid = null;
         _pushedSections.Clear();
+        _skippedModeShortcuts.Clear();
         _capturableClientCategories = [];
         _runeCapacityShortfall = null;
         _pushPending = false;

@@ -8,6 +8,24 @@ public static class InputNormalizer
 {
     public const string Unbound = "[<Unbound>]";
 
+    internal static bool IsModeShortcut(string name) =>
+        name.StartsWith("evtTFT", StringComparison.Ordinal) || name.Contains("Replay", StringComparison.Ordinal) ||
+        name is "evtJumpBack" or "evtJumpForward" or "evtEnableDirectedCamera" or "evtDisableDirectedCamera" or
+            "evtToggleFogOfWar" or "evtToggleScoreboardGoldDisplay" or "evtShowHideTeamfightUI";
+
+    internal static List<(string Raw, string Normalized)> HotkeyChords(JsonNode? node)
+    {
+        if (node?.GetValueKind() != JsonValueKind.String) return [];
+        var result = new List<(string, string)>();
+        foreach (var part in node.GetValue<string>().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(part, Unbound, StringComparison.OrdinalIgnoreCase)) continue;
+            var normalized = string.Concat(part.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+            if (normalized.Length > 0) result.Add((part, normalized));
+        }
+        return result;
+    }
+
     /// <summary>Rewrites empty hotkey values in <paramref name="input"/> (<c>{section: {key: value}}</c>) to <see cref="Unbound"/>.</summary>
     public static JsonObject Normalize(JsonObject input)
     {

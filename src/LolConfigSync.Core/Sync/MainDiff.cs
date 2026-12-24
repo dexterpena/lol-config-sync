@@ -37,6 +37,11 @@ public static class MainDiff
                 InputNormalizer.AddInherited(actual, source);
             }
             var wanted = SettingsFilter.Apply(source, kind, settings);
+            if (kind == SettingsKind.Input)
+            {
+                wanted = overrides.ApplyTo(wanted, kind, puuid);
+                SettingsFilter.SkipConflictingModeShortcuts(wanted, actual);
+            }
             foreach (var (section, node) in wanted)
             {
                 if (node is not JsonObject values) continue;

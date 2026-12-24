@@ -434,6 +434,76 @@ public sealed class SyncEngineSafetyTests : IDisposable
         Assert.Contains(_h.Engine.Status.Warnings, w => w.Contains("didn't keep"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Gameplay_bindings_survive_repeated_sync_with_overlapping_mode_shortcuts(bool onMain)
+    {
+        _h.SeedMainSetup(s => s.InputSettings = Obj("""
+            {"GameEvents":{"evtCastSpell1":"[q]","evtTFTMoveCameraClockwise":"[1],[Q]",
+             "evtPlayerStopPosition":"[s]","evtDisableDirectedCamera":"[s]","evtTFTToggleCombatRecap":"[Tab]",
+             "evtTFTSellUnit":"[F8]"},"HUDEvents":{"evtHoldShowScoreBoard":"[Tab]"}}
+            """));
+        var state = MainState();
+        state.Input = Obj("""
+            {"GameEvents":{"evtCastSpell1":"[<Unbound>]","evtTFTMoveCameraClockwise":"[1],[Q]",
+             "evtPlayerStopPosition":"[s]","evtDisableDirectedCamera":"[<Unbound>]","evtTFTToggleCombatRecap":"[<Unbound>]"},
+             "HUDEvents":{"evtHoldShowScoreBoard":"[Tab]"}}
+            """);
+        var gw = new FakeLeagueGateway(onMain ? Main : Alt, state)
+        {
+            OnInputPatched = patch =>
+            {
+                var game = patch["GameEvents"]!;
+                Assert.Null(game["evtTFTMoveCameraClockwise"]);
+                Assert.Null(game["evtDisableDirectedCamera"]);
+                Assert.Null(game["evtTFTToggleCombatRecap"]);
+                // The League client clears the TFT shortcut when Q is restored.
+                if (game["evtCastSpell1"] is not null)
+                    state.Input["GameEvents"]!["evtTFTMoveCameraClockwise"] = "[<Unbound>],[<Unbound>]";
+            },
+        };
+
+        await _h.Engine.OnConnectedAsync(gw, default);
+        Assert.Empty(_h.Engine.Status.Warnings);
+        Assert.Equal("[q]", (string?)state.Input["GameEvents"]!["evtCastSpell1"]);
+        Assert.Equal("[F8]", (string?)state.Input["GameEvents"]!["evtTFTSellUnit"]);
+        _h.Time.Advance(TimeSpan.FromSeconds(6));
+        await _h.Engine.HandleLcuEventAsync(Event(InputUri, state.Input.DeepClone()), default);
+        await FlushAsync();
+        await _h.Engine.PushMainSetupAsync(default);
+
+        Assert.Single(gw.Calls, c => c.StartsWith("PATCH input"));
+        Assert.Empty(_h.Engine.Status.Warnings);
+        Assert.Equal("[1],[Q]", (string?)_h.Store.LoadMainSetup()!.InputSettings["GameEvents"]!["evtTFTMoveCameraClockwise"]);
+        if (!onMain)
+            Assert.DoesNotContain((await _h.Engine.PreviewMainUpdateAsync(default)).Items, i => i.Section == SyncSection.Hotkeys);
+    }
+
+    [Fact]
+    public async Task Mode_shortcuts_respect_excluded_gameplay_keys_and_account_overrides()
+    {
+        _h.SeedMainSetup(s => s.InputSettings = Obj("""
+            {"GameEvents":{"evtCastSpell1":"[q]","evtCastSpell2":"[w]","evtTFTPlaceUnit":"[w]",
+             "evtTFTSellUnit":"[a]","evtToggleReplayUI":"[h]"}}
+            """));
+        _h.SetSettings(s => s.ExcludedKeys.Add("input:GameEvents.evtCastSpell1"));
+        var own = new AccountOverrides();
+        own.Set(Alt.Puuid, Alt.RiotId, SettingKey.Parse("input:GameEvents.evtCastSpell2"), "[h]");
+        _h.Store.SaveOverrides(own);
+        var gw = new FakeLeagueGateway(Alt, AltState());
+
+        await _h.Engine.OnConnectedAsync(gw, default);
+
+        var game = gw.State.Input["GameEvents"]!;
+        Assert.Equal("[a]", (string?)game["evtCastSpell1"]);
+        Assert.Equal("[h]", (string?)game["evtCastSpell2"]);
+        Assert.Null(game["evtToggleReplayUI"]);
+        Assert.Null(game["evtTFTSellUnit"]);
+        Assert.Equal("[w]", (string?)game["evtTFTPlaceUnit"]);
+        Assert.Empty(_h.Engine.Status.Warnings);
+    }
+
     [Fact]
     public async Task Duplicate_hotkey_eviction_reports_the_conflicting_actions_instead_of_retry()
     {

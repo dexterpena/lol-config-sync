@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 The release workflow uses each version's section below as that release's notes on GitHub.
 
+## [1.3.4] - 2026-12-23
+
+- Fixed a problem where repeated syncs switched keys between gameplay and TFT or spectator controls. Gameplay now takes priority when shortcuts overlap.
+- If abilities, items, Stop or the scoreboard lost their keys, use **Sync now** after updating to restore them from your main setup. League may leave overlapping TFT or spectator commands unbound. Assign separate keys in **Edit settings** to sync those commands.
+
 ## [1.3.3] - 2026-12-21
 
 - Fixed a “different preference format” warning that prevented older main setups from syncing champion-select favorites. Syncing can now replace extra favorites on other accounts. Their previous favorites are saved in **Backups** before sync.

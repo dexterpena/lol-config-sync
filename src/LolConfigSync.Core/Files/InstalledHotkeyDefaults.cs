@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using LolConfigSync.Core.Model;
 using ZstdSharp;
 
 namespace LolConfigSync.Core.Files;
@@ -75,9 +76,8 @@ internal static class InstalledHotkeyDefaults
     }
 
     private static bool IsPlayerBinding(string key) =>
-        key.StartsWith("evtTFT", StringComparison.Ordinal) || key.Contains("Replay", StringComparison.Ordinal) ||
+        InputNormalizer.IsModeShortcut(key) ||
         key.StartsWith("evtChampionSpecificInteraction", StringComparison.Ordinal) ||
         key is "evtOpenChat" or "evtOpenChatAll" or "evtPlayerSelectClick" or "evtPlayerSelectHoldClick" or
-            "evtPlayerReleaseMoveClick" or "evtJumpBack" or "evtJumpForward" or "evtEnableDirectedCamera" or
-            "evtDisableDirectedCamera" or "evtToggleFogOfWar" or "evtToggleScoreboardGoldDisplay" or "evtShowHideTeamfightUI";
+            "evtPlayerReleaseMoveClick";
 }

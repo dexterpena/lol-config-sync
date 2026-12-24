@@ -85,6 +85,8 @@ Use the toggles in the main window to choose:
 | Client settings | Window size, low-spec mode, motion effects, ability previews and closing the client during a game. Client audio includes master, music and effects levels, ambience, champion-select music and pick/ban voices. Voice controls include party/team auto-join, push-to-talk keys, mic level, automatic sensitivity and noise suppression. Also includes chat filtering and alerts, friend grouping and sorting, collection sort and filters, content language, notifications, champion favorites and spell choices, party roles and quick-play loadouts. |
 | Graphics | Game resolution and window mode, frame-rate cap, V-Sync, anti-aliasing, shadows, character models, environments and effects. These values are stored on this PC. |
 
+Gameplay hotkeys take priority. If either key for a TFT or spectator command overlaps a gameplay key, the app skips that command. League may clear its binding when the gameplay key is restored. Choose a separate key for that command in **Edit settings** to sync it.
+
 League stores microphone device selection and replay/highlight folder locations on the installation. Account identity, contacts, conversation history and block lists belong to each account. Practice Tool commands such as resetting cooldowns and spawning dummies last for the current match.
 
 See the [field-by-field list from the client and Practice Tool](docs/settings-coverage.md).
