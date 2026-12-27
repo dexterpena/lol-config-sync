@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 The release workflow uses each version's section below as that release's notes on GitHub.
 
+## [1.3.5] - 2026-12-27
+
+- Fixed repeated “UpdateToolTip failed” and “Show notification failed” popups. If Windows loses the tray icon, LoL Config Sync tries to restore it and retries the update once. Syncing continues even if the tray is unavailable.
+- Fixed an error that could appear when closing the app during a status update.
+
 ## [1.3.4] - 2026-12-23
 
 - Fixed a problem where repeated syncs switched keys between gameplay and TFT or spectator controls. Gameplay now takes priority when shortcuts overlap.

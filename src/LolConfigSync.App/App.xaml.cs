@@ -67,7 +67,7 @@ public partial class App : Application, IAppShell
         };
         CreateTray();
 
-        var startInTray = e.Args.Contains("--tray");
+        var startInTray = e.Args.Contains("--tray") && _tray is { IsCreated: true };
         if (!startInTray) ShowMainWindow();
         await _host.StartAsync();
         if (startInTray && !AppDataStore.IsSandboxed) await _vm.CheckAutomaticallyAsync(inTray: true);
@@ -103,13 +103,41 @@ public partial class App : Application, IAppShell
             NoLeftClickDelay = true,
             LeftClickCommand = new RelayCommand(ShowMainWindow),
         };
-        _tray.ForceCreate(enablesEfficiencyMode: false);
+        UpdateTray();
         if (_host is not null)
         {
             _host.Engine.StatusChanged += _ => Dispatcher.BeginInvoke(() =>
             {
-                if (_tray is not null && _vm is not null) _tray.ToolTipText = $"LoL Config Sync\n{_vm.AccountName}\n{_vm.Headline}";
+                if (_vm is null) return;
+                var text = $"LoL Config Sync\n{_vm.AccountName}\n{_vm.Headline}";
+                // WPF caches ToolTipText even when the shell write fails, so retry the native update directly.
+                UpdateTray(tray => tray.TrayIcon.UpdateToolTip(text));
             });
+        }
+    }
+
+    private void UpdateTray(Action<TaskbarIcon>? update = null)
+    {
+        if (_tray is not { IsDisposed: false } tray) return;
+
+        try
+        {
+            if (!tray.IsCreated) tray.ForceCreate(enablesEfficiencyMode: false);
+            try
+            {
+                update?.Invoke(tray);
+            }
+            catch (InvalidOperationException) when (!tray.IsDisposed)
+            {
+                // Explorer can lose the icon while H.NotifyIcon still reports it as created.
+                tray.TrayIcon.TryRemove();
+                tray.ForceCreate(enablesEfficiencyMode: false);
+                update?.Invoke(tray);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            FileLog.Error("Windows tray unavailable", ex);
         }
     }
 
@@ -123,7 +151,7 @@ public partial class App : Application, IAppShell
     public void Notify(string message)
     {
         if (_tray is null || !_store.LoadSettings().ShowNotifications) return;
-        _tray.ShowNotification("LoL Config Sync", message);
+        UpdateTray(tray => tray.ShowNotification("LoL Config Sync", message));
     }
 
     private void ShowMainWindow()
@@ -148,7 +176,9 @@ public partial class App : Application, IAppShell
             _window.HideOnClose = false;
             _window.Close();
         }
-        _tray?.Dispose();
+        var tray = _tray;
+        _tray = null;
+        tray?.Dispose();
         if (_host is not null) await _host.DisposeAsync();
         _instance?.Dispose();
         Shutdown();
